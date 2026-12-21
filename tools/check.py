@@ -74,3 +74,24 @@ water = {r["run"]: int(r["prefeed_points"]) for r in rows("data/av57/water.csv")
          if r["frame"] == "583"}
 require(water == {"q571r1": 110, "q571r2": 110, "q573r1": 187, "q573r2": 153}, water)
 print("av57 watermarks OK")
+
+
+def proof_check(version):
+    proof = rows(f"data/av{version}/proof.csv")
+    require(len(proof) == 46, "two 23-checkpoint sequences")
+    for old, new in zip(proof[:23], proof[23:]):
+        require(old.pop("switch") == "0" and new.pop("switch") == "3", "switches")
+        require(old == new, f"av{version} frame {old['frame']}")
+    for record in rows(f"data/av{version}/identity.csv"):
+        if record["file"].endswith(".h"):
+            header = Path(f"experiments/av{version}") / record["file"]
+            require(hashlib.sha256(header.read_bytes()).hexdigest() == record["sha256"], header)
+
+
+proof_check(58)
+runs = rows("data/av58/entry58.csv")
+require(len(runs) == 9, "av58 coverage")
+require({r["run"] for r in runs if r["image4"] != "4" or r["pcm4"] != "4"}
+        == {"q583a1"}, "av58 script exception")
+require(all(int(r["plc_residual"]) == 0 for r in runs), "av58 residual")
+print("av58 checks OK, Apotris excluded from historical comparison")

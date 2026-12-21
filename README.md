@@ -21,3 +21,5 @@
 [av56 双核等待分解](experiments/av56/README.md)给出两轮扫描线、背景、队列与帧尾的耗时。诊断数值不能直接相加。
 
 [av57 直放入口的音频储备](experiments/av57/README.md)对比增加一块储备后的队列余量与音画差。
+
+[av58 队列回收与六款游戏试验](experiments/av58/README.md)中，红宝石无回采的单次读数达到 60.04%，开启回采却只有 59.84%。Apotris 该轮操作序列不匹配，单独标注。
