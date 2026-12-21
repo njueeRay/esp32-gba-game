@@ -1,0 +1,8 @@
+pc,site,callsite
+4037c647,store16,GBAStore16
+4037c71c,store16,GBAStore16
+4037cfc7,store32,GBAStore32
+4200ee47,finish,rasterEnd
+4201074e,drain,app_main
+4202a315,multi,GBAStoreMultiple
+4202a6c4,multi,GBAStoreMultiple
