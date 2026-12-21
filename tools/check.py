@@ -471,3 +471,36 @@ nav = rows("data/av78/walk78.csv")
 require([(r["total_frames"], r["checksum"]) for r in nav if r["command"].startswith("dump:")]
         == [("3816", "f4864153"), ("5506", "246f92df")], "extra scenes")
 print("av78 continuous map, encounter and cross-game records checked")
+
+trials79 = audio_trials(79)
+joint = rows("data/av79/comparison79.csv")
+combined = rows("data/av78/events.csv") + rows("data/av79/events.csv")
+raw_checks = rows("data/av78/states.csv") + rows("data/av79/states.csv")
+require(len(joint) == 19 and len(trials79) == 8, "joint windows")
+for r in joint:
+    name = r["run"]
+    group = [k["run"] for k in joint if k["run"][4] == name[4]]
+    shared = set.intersection(*[{v["frame"] for v in combined if v["run"] == k} for k in group])
+    require(len(shared) == int(r["shared"]), name)
+    samples = [v for v in combined if v["run"] == name and v["frame"] in shared]
+    for key, result in [("median_ms", "p95_abs_ms"), ("last_ms", "p95_last_abs_ms")]:
+        ordered = sorted(abs(float(v[key])) for v in samples)
+        pos = .95*(len(ordered)-1)
+        j = int(pos)
+        value = ordered[j]+(pos-j)*(ordered[j+1]-ordered[j])
+        require(abs(value-float(r[result])) < .0011, name)
+    checks = [[(v["frame"], v["image"], v["pcm"]) for v in raw_checks if v["run"] == k] for k in group]
+    require(all(len(c) == 4 and c == checks[0] for c in checks), "scene state")
+tail = {r["run"]: float(r["p95_abs_ms"]) for r in joint if r["run"].startswith("q79")}
+require(sum(t < 50 for t in tail.values()) == 7 and sum(int(r["missing"]) for r in trials79) == 28, "av79 limits")
+require(sum(tail[r["run"]] < 50 and r["missing"] == "0" for r in trials79) == 6, "joint pass")
+for version in range(75, 80):
+    for sample in rows(f"data/av{version}/mic.csv"):
+        require(sample["rail_samples"] == sample["weak"] == "0", "MIC3")
+    doc = Path(f"experiments/av{version}/README.md")
+    for link in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8-sig")):
+        if not link.startswith(("https://", "#")):
+            require((doc.parent / link.split("#")[0]).is_file(), link)
+recovered = rows("data/av79/recovery79.csv")
+require(len(recovered) == 10 and all(r["missing"] == r["cumulative_residual"] == "0" for r in recovered), "restore")
+print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without shortages")
