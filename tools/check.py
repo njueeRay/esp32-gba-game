@@ -463,3 +463,11 @@ trials77 = audio_trials(77)
 require(len(trials77) == 4 and all(r["missing"] == r["plc_repaired"] == r["plc_residual"] == "0"
                                   and r["shared"] == "214" for r in trials77), "av77 continuity")
 print("av77 complete, including repeat")
+
+trials78 = audio_trials(78)
+require(len(trials78) == 11 and sum(int(r["missing"]) for r in trials78) == 304, "av78")
+require(set(r["run"][4] for r in trials78) == set("bmwcg"), "five scenarios")
+nav = rows("data/av78/walk78.csv")
+require([(r["total_frames"], r["checksum"]) for r in nav if r["command"].startswith("dump:")]
+        == [("3816", "f4864153"), ("5506", "246f92df")], "extra scenes")
+print("av78 continuous map, encounter and cross-game records checked")
