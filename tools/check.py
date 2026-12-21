@@ -125,3 +125,24 @@ def tile_runs(version):
 
 require(set(tile_runs(62)) == {"q621r1", "q623r1"}, "av62 coverage")
 print("av62 tile checks OK")
+
+for version in (63, 64):
+    proof_check(version, "1")
+    require(set(tile_runs(version)) ==
+            {f"q{version}{k}{g}1" for k in (1, 3) for g in "br"}, "paired captures")
+route = rows("data/av63/route.csv")
+require(sum(int(r["frames"]) for r in route) == 19190, "route length")
+battle_views = ["b3f36e3d", "bbd95dfe", "02098e21", "a3ae3dcb", "5a580011", "d96375de"]
+
+
+def battle_blocks(version):
+    blocks = rows(f"data/av{version}/test{version}battle.csv")
+    for i, r in enumerate(blocks):
+        require(int(r["frame"]) == (i+1)*120, "battle continuity")
+        require(r["view"] == battle_views[i % 6], "battle view")
+        require(int(r["peak"]) > 0 and r["errors"] == r["gaps"] == "0", r["frame"])
+    return blocks
+
+
+require(len(battle_blocks(63)) == 55, "interrupted run")
+print("av63–64 replay checks OK")
