@@ -1,0 +1,3 @@
+log,fps,lcd_hz,ms_per_frame,speed_pct,emu_ms,raw_points,raw_pct,episodes,max_ms,brief_dips,active_pct,corr,lag_ms,frames,median_ms,p95_ms,errors,gaps
+q390r1,31.729,15.864,31.517,53.12,30.943,0,0.0,0,0.0,0,94.58,0.91667,21.6875,197,93.88,112.55,0,0
+q391r1,31.728,15.864,31.518,53.12,30.941,173,0.09,1,10.8125,0,94.33,0.91729,26.0,198,95.08,112.18,0,0

@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.csv -text
+*.patch -text
+*.c -text
+*.h -text
