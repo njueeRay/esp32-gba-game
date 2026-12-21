@@ -14,3 +14,15 @@ build/
 firmware/components/
 firmware/upstream/
 firmware/sdkconfig
+.tmp/
+.cache/
+tmp/
+*.state
+*.srm
+*.flash
+*.raw
+*.bundle
+*.tar
+*.7z
+*.elf
+*.map
