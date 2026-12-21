@@ -1,0 +1,234 @@
+--- a/main/bench.c
++++ b/main/bench.c
+@@ -304,6 +304,7 @@
+ static bool realtime;
+ static unsigned reserve_frames,boosted;
+ static int hold_us;
++unsigned tile_fast;
+ unsigned core_path,dma_extra,profile_cycles[6];
+ static unsigned policy;
+ static int compute_us,mean_us=24000;
+@@ -412,7 +413,7 @@
+  return buf;
+ }
+ extern bool szpCanFill(struct GBAVideoRenderer*);
+-#include "raster46.h"
++#include "raster59.h"
+ static time_t fixture_time(struct mRTCSource *rtc){return 1704067200;}
+ static void fixture_sample(struct mRTCSource *rtc){}
+ static struct mRTCSource fixture={.sample=fixture_sample,.unixTime=fixture_time};
+@@ -422,11 +423,19 @@
+  core_path=policy;policy=3;printf("CORE %u\n",core_path);
+  printf("POLICY %u\n",policy);
+  int mode=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?modecode&31:31;
++ bool battle=mode==13||mode==14; if(battle){mode=mode==13?31:19;modecode=0;}
++ bool sustain=(mode==15); if(sustain)printf("SUSTAIN 1800\n");
+  bool verify=(mode==30);if(verify)mode=31;
+  bool economy=core_path==2; if(economy)core_path=3;
+  bool armed=mode>=16&&mode<=29;
+  int game=armed?(mode>=24?(mode-24)/2:3+(mode-16)/2):-1;
+  if(game==4)game=-1;
++ bool apotris=mode==21;
++ if(apotris)game=1;
++ // Selector 1 is the fixed-cadence control, selector 3 adds polling backoff.
++ bool entry_guard=false; track_progress=true; relax_wait=false; tile_fast=core_path==3;
++ if(core_path==1)core_path=3;
++ printf("ENTRY %d\n",entry_guard);
+  if(armed)modecode=0;
+  setting=1;
+  algo=mode&1?3:0;
+@@ -443,12 +452,12 @@
+  spi_flash_mmap_handle_t map;
+  if(game==0)for(int i=0;i<4;i++)pages[i]=16+152+i;
+  int len=game<0?0x1000000:game==0?0x40000:0x400000;
+- if(game==1)len=2097152;
++ if(game==1)len=apotris?4194304:2097152;
+  if(game>0){
+   if(game>=3){
+    len=game==3?262144:1024;
+    rom=ramrom(len,game==3?0x1c4b5dcf:game==5?0xe3ef8bf8:0x97b11744);
+-  }else rom=game==1?ramrom(2097152,0x340e5818):ramrom(2343292,0x95ec96d8);
++  }else rom=game==1?ramrom(len,apotris?0x107f69e0:0x340e5818):ramrom(2343292,0x95ec96d8);
+  }else{
+   esp_err_t e=spi_flash_mmap_pages(pages,len/65536,SPI_FLASH_MMAP_DATA,&rom,&map);
+   if(e||!rom)return;
+@@ -470,7 +479,7 @@
+  c->setVideoBuffer(c,buf,240);
+  uint32_t *hot=heap_caps_calloc(1,32768,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+  if(hot)g->memory.iwram=hot;
+- if(verify)g->rtcSource=&fixture;
++ if(verify||battle)g->rtcSource=&fixture;
+  c->reset(c);g->memory.hw.gpioBase=regs;
+  printf("READY iwram=%p vram=%p save=%d hw=%x\n",g->memory.iwram,g->video.vram,(int)g->memory.savedata.type,(unsigned)g->memory.hw.devices);
+  if(!ruby||experiment>=3)g->idleOptimization=IDLE_LOOP_DETECT;
+@@ -487,6 +496,11 @@
+ 
+  ESP_ERROR_CHECK(game_audio_start(bus0,c));
+  rasterStart(g->video.renderer);
++ void *checkpoint=NULL;
++ if(battle){
++  if(c->stateSize(c)!=397312)abort();
++  checkpoint=ramrom(397312,0xbd0cdeba);
++ }
+  if(armed)enable_capture();
+  printf("PROFILE %d free=%u ext=%u left=%p right=%p\n",experiment,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),l,r);
+  int64_t start=0,prev=esp_timer_get_time();
+@@ -515,11 +529,28 @@
+    if(f==418||f==540)key=16;
+    if(f>840){if(f%90==10)key=(f/360)%2?16:32; if(f%90==30)key=1;}
+   }
+-  if(game==1)key=f==360?8:(f==440||f==520)?1:0;
++  if(apotris){
++   key=0;
++   if((f>=60&&f<=180&&f%30==0)||(f>=340&&(f-340)%90==0))key=1;
++   if(f>=400&&(f-400)%90==0)key=64;
++   if((f>=360&&f<372)||(f>=540&&f<552))key=16;
++  }
++  else if(game==1)key=f==360?8:(f==440||f==520)?1:0;
+   if(game==2)key=f==60||f==180?8:f%60==30?1:f%60==45?64:f%60==0?16:0;
+   if(game==3)key=f==120?1:f<150||(f-150)%30?0:(16u<<(((f-150)/30)%4));
+   if(game==5)key=f%180==80?32:f%180==140?16:0;
+   if(game==6){static unsigned k[]={64,16,128,32};key=f%30==0?k[(f/30-1)%4]:0;}
++  if(sustain && f>1800)key=0;
++  if(battle){
++   if((f-1)%720==0){
++    if(!c->loadState(c,checkpoint))abort();
++    rasterSync();
++    blip_clear(l);blip_set_rates(l,c->frequency(c),16000);
++    if(!armed)printf("REPLAY %d\n",f);
++    if(f==1)prev=esp_timer_get_time();
++   }
++   key=(f-1)%12<5?1:0;
++  }
+   c->setKeys(c,key);
+   // Optional throughput trial. Keep regular 3-frame spacing under sustained load.
+   static int cadence=2;
+@@ -584,7 +615,10 @@
+    if(recovering && mean_us<14500)recovering=false;
+    if(!recovering && !realtime && scene==1 && mean_us<16600 && queued>900)realtime=true;
+    if(reserve_frames)reserve_frames--;
+-   if(realtime && queued<128)reserve_frames=30;
++   // The scene detector covers 24 pairs of frames. Carry one extra
++   // 160-sample block across that history horizon on a mode change.
++   if(realtime && queued<128 && reserve_frames<30)reserve_frames=30;
++   if(entry_guard && realtime && !old)reserve_frames=48;
+    if(realtime && (scene!=1 || mean_us>18200 || queued==0))realtime=false;
+    if(!realtime)reserve_frames=0;
+    else if(reserve_frames)boosted++;
+@@ -595,10 +629,21 @@
+   if(meta&&f<1000)meta[f<800?3200+f:4400+f]=hold_us;
+   if(hold_us>peak_hold){peak_hold=hold_us;peak_frame=f;}
+   if(paint){vframe=f;source=buf;xSemaphoreGive(ready);draws++;}
++  if(battle && f%120==0){
++   uint32_t check=0;
++   for(int i=0;i<38400;i++){
++    unsigned p=buf[i];
++    uint8_t val=(p>>8&224)|(p>>6&28)|(p>>3&3);
++    check=check*33+val;
++   }
++   record_stats(armed,"VIEW %d %08x\n",f,(unsigned)check);
++  }
+   if(f%120==0){xSemaphoreTake(idle,portMAX_DELAY);sync_dma();xSemaphoreGive(idle);}
+   frames[(f-1)%120]=esp_timer_get_time()-tick;
+   if(f%120==0){
+    int64_t us=esp_timer_get_time()-start;
++   if(!armed)printf("ROOM %d %u %u %u\n",f,checks58,reused58,full58);
++   checks58=reused58=full58=0;
+    if(!armed)printf("RASTER %d %u %u %u %u %u\n",f,rows_done,drains,wait_cycles,max_pending,dma_extra);
+    rows_done=drains=wait_cycles=max_pending=dma_extra=0;
+    record_stats(armed,"HOLD %d %d %d\n",f,peak_hold,peak_frame);peak_hold=peak_frame=0;
+--- a/upstream/src/gba/renderers/software-mode0.c
++++ b/upstream/src/gba/renderers/software-mode0.c
+@@ -146,7 +146,76 @@
+ 		x = 0; \
+ 	}
+ 
++
++extern unsigned tile_fast;
++// A common order bit above the incoming pixel guarantees every slot accepts it.
++// No zero nibble, no object window, no partial tile.
++
++#if defined(COLOR_16_BIT)
++static inline __attribute__((always_inline)) void tileMerge(
++    uint32_t *dst, const color_t *pal, uint32_t flags, unsigned index) {
++    if (!index) return;
++    uint32_t current=*dst;
++    uint32_t color=flags | pal[index];
++    *dst = color < current ? color : current & (0x00FFFFFFu | FLAG_REBLEND | FLAG_OBJWIN);
++}
++static __attribute__((section(".iram1.tileRows"),noinline)) void tileRows(
++    struct GBAVideoSoftwareBackground *bg, const uint16_t *vram, uint32_t *p,
++    const color_t *mainPalette, unsigned x, unsigned y, int count, unsigned flags, int wide) {
++    for (; count>0; --count, x+=8, p+=8) {
++        unsigned map=bg->mapCache[(x>>3)&63];
++        unsigned line=(y&7) ^ (GBA_TEXT_MAP_VFLIP(map) ? 7 : 0);
++        unsigned base=bg->charBase+((GBA_TEXT_MAP_TILE(map)*8+line)<<(wide?3:2));
++        if (base >= 0x10000) continue;
++        uint32_t a;
++        LOAD_32(a,base,vram);
++        unsigned flip=GBA_TEXT_MAP_HFLIP(map)?7:0;
++        if (!wide) {
++            if (!a) continue;
++            const color_t *pal=mainPalette+(GBA_TEXT_MAP_PALETTE(map)<<4);
++            for(int i=0;i<8;i++,a>>=4) tileMerge(&p[i^flip],pal,flags,a&15);
++        } else {
++            uint32_t b;
++            LOAD_32(b,base+4,vram);
++            if (!(a|b)) continue;
++            for(int i=0;i<4;i++,a>>=8,b>>=8) {
++                tileMerge(&p[i^flip],mainPalette,flags,a&255);
++                tileMerge(&p[(4+i)^flip],mainPalette,flags,b&255);
++            }
++        }
++    }
++}
++#define COMPACT_NoBlendNO_OBJWIN(W) \
++ if (tile_fast && tileEnd>tileX && (flags & FLAG_IS_BACKGROUND)) { \
++  tileRows(background,vram,pixel,mainPalette,localX,inY,tileEnd-tileX,flags,W); \
++  pixel+=8*(tileEnd-tileX); tileX=tileEnd; \
++ }
++#else
++#define COMPACT_NoBlendNO_OBJWIN(W)
++#endif
++#define COMPACT_BlendNO_OBJWIN(W)
++#define COMPACT_NoBlendOBJWIN(W)
++#define COMPACT_BlendOBJWIN(W)
++
++#define QUICK_NoBlendNO_OBJWIN \
++ if (tile_fast && !GBA_TEXT_MAP_HFLIP(mapData) && \
++     !((tileData-0x11111111u) & ~tileData & 0x88888888u)) { \
++    uint32_t floorBits = (pixel[0]&pixel[1]) & (pixel[2]&pixel[3]) & \
++                         (pixel[4]&pixel[5]) & (pixel[6]&pixel[7]); \
++    if ((floorBits & FLAG_ORDER_MASK) > (flags | 65535u)) { \
++        for (int j=0;j<8;j++) {pixel[j]=(flags & ~FLAG_TARGET_2) | palette[tileData&15];tileData>>=4;} \
++        pixel+=8;continue; \
++    } \
++ }
++#define QUICK_BlendNO_OBJWIN QUICK_NoBlendNO_OBJWIN
++#define QUICK2_BlendNO_OBJWIN QUICK_BlendNO_OBJWIN
++#define QUICK2_NoBlendNO_OBJWIN
++#define QUICK2_BlendOBJWIN
++#define QUICK2_NoBlendOBJWIN
++#define QUICK_NoBlendOBJWIN
++#define QUICK_BlendOBJWIN
+ #define DRAW_BACKGROUND_MODE_0_TILES_16(BLEND, OBJWIN) \
++	COMPACT_ ## BLEND ## OBJWIN(0) \
+ 	for (; tileX < tileEnd; ++tileX) { \
+ 		mapData = background->mapCache[(localX >> 3) & 0x3F]; \
+ 		localX += 8; \
+@@ -163,6 +232,7 @@
+ 		} \
+ 		LOAD_32(tileData, charBase, vram); \
+ 		if (tileData) { \
++			QUICK2_ ## BLEND ## OBJWIN \
+ 			if (!GBA_TEXT_MAP_HFLIP(mapData)) { \
+ 				BACKGROUND_DRAW_PIXEL_16(BLEND, OBJWIN, 0); \
+ 				BACKGROUND_DRAW_PIXEL_16(BLEND, OBJWIN, 1); \
+@@ -280,6 +350,7 @@
+ 	}
+ 
+ #define DRAW_BACKGROUND_MODE_0_TILES_256(BLEND, OBJWIN) \
++	COMPACT_ ## BLEND ## OBJWIN(1) \
+ 	for (; tileX < tileEnd; ++tileX) { \
+ 		mapData = background->mapCache[(localX >> 3) & 0x3F]; \
+ 		localX += 8; \
