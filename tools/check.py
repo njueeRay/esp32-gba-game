@@ -224,3 +224,23 @@ for name in expected:
 for path in Path("data/av69").glob("entry*.csv"):
     require(hashlib.sha256(path.read_bytes()).hexdigest() == evidence69[path.name], path)
 print("av69: 9 captures, 36 image and 35 PCM matches, 1 missing TIME, two slow blocks")
+
+costs = rows("data/av69/frame-cost.csv")
+require(len(costs) == 44, "prior frame windows")
+for ver in (68, 69):
+    originals = rows(f"data/av{ver}/entry{ver}.csv")
+    for r in originals:
+        group = [c for c in costs if c["run"] == r["run"]]
+        require([int(c["end"]) for c in group] == [360, 480], r["run"])
+        for c in group:
+            require(int(c["draw_n"])+int(c["skip_n"]) == 120, "frame classification")
+            require(sum(int(c[k]) for k in ("draw_us", "skip_us", "noncore_us")) == int(c["wall_us"]), "time")
+        require(abs(240e6/sum(int(c["wall_us"]) for c in group) - float(r["fps"])) <= .00051, "fps")
+pairs = rows("data/av69/paired-cost.csv")
+for i in (1, 2):
+    group = [r for r in pairs if r["control"] == f"q690b{i}"]
+    require([int(r["frames"]) for r in group] == [110, 49, 31, 50], "av69 changed positions")
+    def cost_for(name):
+        return sum(int(c["draw_us"])+int(c["skip_us"]) for c in costs if c["run"] == name)
+    require(sum(int(r["saved_us"]) for r in group) == cost_for(f"q690b{i}")-cost_for(f"q692b{i}"), "pair sum")
+print("5,280 frame timings and two matched battle windows checked")
