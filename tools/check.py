@@ -312,3 +312,21 @@ timing70, pairs70 = verify_costs(70, 12)
 require(sum(int(r["saved_us"]) for r in pairs70 if r["control"].startswith("q701b")) == 198321, "fixed gain")
 require(max(int(r["wall_us"]) for r in timing70 if r["run"].startswith("q702b")) == 3367335, "dynamic tail")
 print("av70 checked: fixed gain, dynamic slow block and 12 independent captures")
+timing71, pairs71 = verify_costs(71, 8)
+require(sum(int(r["saved_us"]) for r in pairs71 if r["control"].startswith("q711b")) == 830, "extra gain")
+screen = rows("data/av71/mic_windows.csv")
+expected_runs = {r["run"] for r in cross68 + rows("data/av70/entry70.csv") + rows("data/av71/entry71.csv")}
+for window, count in [(5, 49757), (20, 12488)]:
+    group = [r for r in screen if int(r["ms"]) == window]
+    require({r["run"] for r in group} == expected_runs and len(group) == 27, "MIC3 runs")
+    require(sum(int(r["active"]) for r in group) == count, "active")
+    require(all(r["weak"] == r["rail_samples"] == "0" for r in group), "attenuation")
+recovery = rows("data/av71/recovery71.csv")
+require(len(recovery) == 10 and recovery[-1]["frame"] == "1200", "recovery duration")
+require(recovery[-1]["missing"] == recovery[-1]["cumulative_repaired"] == "46" and
+        recovery[-1]["cumulative_residual"] == "0", "late compensation")
+for record in rows("data/av71/identity.csv"):
+    if record["file"].endswith(".csv"):
+        require(hashlib.sha256((Path("data/av71")/record["file"]).read_bytes()).hexdigest()
+                == record["sha256"], record["file"])
+print("av71 checked: 8 captures, 27 aligned MIC3 records, 46 late samples compensated on av68")
