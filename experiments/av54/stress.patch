@@ -1,0 +1,18 @@
+--- a/main/bench.c
++++ b/main/bench.c
+@@ -422,6 +422,7 @@
+  core_path=policy;policy=3;printf("CORE %u\n",core_path);
+  printf("POLICY %u\n",policy);
+  int mode=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?modecode&31:31;
++ bool sustain=(mode==15); if(sustain)printf("SUSTAIN 1800\n");
+  bool verify=(mode==30);if(verify)mode=31;
+  bool economy=core_path==2; if(economy)core_path=3;
+  bool armed=mode>=16&&mode<=29;
+@@ -520,6 +521,7 @@
+   if(game==3)key=f==120?1:f<150||(f-150)%30?0:(16u<<(((f-150)/30)%4));
+   if(game==5)key=f%180==80?32:f%180==140?16:0;
+   if(game==6){static unsigned k[]={64,16,128,32};key=f%30==0?k[(f/30-1)%4]:0;}
++  if(sustain && f>1800)key=0;
+   c->setKeys(c,key);
+   // Optional throughput trial. Keep regular 3-frame spacing under sustained load.
+   static int cadence=2;

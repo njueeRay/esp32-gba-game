@@ -49,3 +49,13 @@ for row in (firmware / "SHA256SUMS").read_text().splitlines():
 require(hashlib.sha256((firmware / "main/bench.c").read_bytes()).hexdigest()
         == index["fast/pitch/bench50.c"]["sha256"], "av50 source identity")
 print("av50 inputs OK")
+
+live = rows("data/av54/blocks.csv")
+require([int(r["last_frame"]) for r in live] == list(range(120, 88081, 120)), "av54 sequence")
+warm, main_run = live[:16], live[16:]
+require(sum(int(r["us"]) for r in main_run) >= 1_800_000_000, "av54 duration")
+require(sum(int(r["missing"]) for r in warm) == 6, "av54 warm-up")
+require(all(int(r["src_peak"]) and not int(r["missing"]) for r in main_run), "av54 supply")
+require(all(main_run[-1][key] == warm[-1][key] for key in
+            ("errors", "gaps", "repaired", "residual")), "av54 counters")
+print("av54 continuous audio OK")
