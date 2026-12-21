@@ -424,3 +424,30 @@ for r in rows("data/av74/soak/identity.csv"):
     if r["file"].endswith(".csv"):
         require(hashlib.sha256((Path("data/av74/soak")/r["file"]).read_bytes()).hexdigest() == r["sha256"], r)
 print("av74 independent soak: interrupted attempt retained, 306 complete blocks verified")
+
+def audio_trials(version):
+    folder = Path("data")/f"av{version}"
+    hashes = {r["file"]: r["sha256"] for r in rows(folder/"identity.csv")}
+    for path in folder.glob("*.csv"):
+        if path.name != "identity.csv":
+            require(hashlib.sha256(path.read_bytes()).hexdigest() == hashes[path.name], path)
+    measurements = rows(folder/"metrics.csv")
+    events = rows(folder/"events.csv")
+    for r in measurements:
+        name = r["run"]
+        for ext in [".log", ".bin", "-tx.wav", "-mic3.wav"]:
+            require(len(hashes[name+ext]) == 64, name)
+        values = sorted(abs(float(v["median_ms"])) for v in events if v["run"] == name and v["shared"] == "1")
+        require(len(values) == int(r["shared"]), name)
+        if values:
+            pos = (len(values)-1)*.95
+            i = int(pos)
+            p95 = values[i]+(values[min(i+1, len(values)-1)]-values[i])*(pos-i)
+            require(abs(p95-float(r["abs95_ms"])) < .0011, name)
+    return measurements
+
+
+trials75 = audio_trials(75)
+require([int(r["missing"]) for r in trials75] == [0, 615, 606, 1831], "av75 missing")
+require(all(r["shared"] == "209" for r in trials75), "common frames")
+print("av75 latency trade-offs checked")
