@@ -66,3 +66,11 @@ for row in timings:
     if row["end"] == "480":
         require(int(row["capacity_count"]) == 55 and int(row["finish_count"]) == 60, row)
 print("av56 timing windows OK")
+
+audio = rows("data/av57/entry57.csv")
+require(len(audio) == 4 and all(int(r["missing"]) == 0 for r in audio), "av57 gaps")
+require(all(r["image4"] == r["pcm4"] == "4" for r in audio), "av57 checkpoints")
+water = {r["run"]: int(r["prefeed_points"]) for r in rows("data/av57/water.csv")
+         if r["frame"] == "583"}
+require(water == {"q571r1": 110, "q571r2": 110, "q573r1": 187, "q573r2": 153}, water)
+print("av57 watermarks OK")

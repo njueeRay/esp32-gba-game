@@ -1,0 +1,56 @@
+--- a/main/bench.c
++++ b/main/bench.c
+@@ -422,11 +422,18 @@
+  core_path=policy;policy=3;printf("CORE %u\n",core_path);
+  printf("POLICY %u\n",policy);
+  int mode=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?modecode&31:31;
++ bool sustain=(mode==15); if(sustain)printf("SUSTAIN 1800\n");
+  bool verify=(mode==30);if(verify)mode=31;
+  bool economy=core_path==2; if(economy)core_path=3;
+  bool armed=mode>=16&&mode<=29;
+  int game=armed?(mode>=24?(mode-24)/2:3+(mode-16)/2):-1;
+  if(game==4)game=-1;
++ bool apotris=mode==21;
++ if(apotris)game=1;
++ // Selector 1 is the fixed-cadence control, selector 3 enables entry reserve.
++ bool entry_guard=core_path==3 || core_path==2;
++ if(core_path==1)core_path=3;
++ printf("ENTRY %d\n",entry_guard);
+  if(armed)modecode=0;
+  setting=1;
+  algo=mode&1?3:0;
+@@ -443,12 +450,12 @@
+  spi_flash_mmap_handle_t map;
+  if(game==0)for(int i=0;i<4;i++)pages[i]=16+152+i;
+  int len=game<0?0x1000000:game==0?0x40000:0x400000;
+- if(game==1)len=2097152;
++ if(game==1)len=apotris?4194304:2097152;
+  if(game>0){
+   if(game>=3){
+    len=game==3?262144:1024;
+    rom=ramrom(len,game==3?0x1c4b5dcf:game==5?0xe3ef8bf8:0x97b11744);
+-  }else rom=game==1?ramrom(2097152,0x340e5818):ramrom(2343292,0x95ec96d8);
++  }else rom=game==1?ramrom(len,apotris?0x107f69e0:0x340e5818):ramrom(2343292,0x95ec96d8);
+  }else{
+   esp_err_t e=spi_flash_mmap_pages(pages,len/65536,SPI_FLASH_MMAP_DATA,&rom,&map);
+   if(e||!rom)return;
+@@ -520,6 +527,7 @@
+   if(game==3)key=f==120?1:f<150||(f-150)%30?0:(16u<<(((f-150)/30)%4));
+   if(game==5)key=f%180==80?32:f%180==140?16:0;
+   if(game==6){static unsigned k[]={64,16,128,32};key=f%30==0?k[(f/30-1)%4]:0;}
++  if(sustain && f>1800)key=0;
+   c->setKeys(c,key);
+   // Optional throughput trial. Keep regular 3-frame spacing under sustained load.
+   static int cadence=2;
+@@ -584,7 +592,10 @@
+    if(recovering && mean_us<14500)recovering=false;
+    if(!recovering && !realtime && scene==1 && mean_us<16600 && queued>900)realtime=true;
+    if(reserve_frames)reserve_frames--;
+-   if(realtime && queued<128)reserve_frames=30;
++   // The scene detector covers 24 pairs of frames. Carry one extra
++   // 160-sample block across that history horizon on a mode change.
++   if(realtime && queued<128 && reserve_frames<30)reserve_frames=30;
++   if(entry_guard && realtime && !old)reserve_frames=48;
+    if(realtime && (scene!=1 || mean_us>18200 || queued==0))realtime=false;
+    if(!realtime)reserve_frames=0;
+    else if(reserve_frames)boosted++;
