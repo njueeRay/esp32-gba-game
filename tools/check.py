@@ -458,3 +458,8 @@ require([r["plc_repaired"] for r in trials76] == ["0", "11", "143"], "av76 start
 require(all(r["shared"] == "214" for r in trials76), "av76 matched frames")
 require(max(abs(float(r["error_pct"])) for r in rows("data/av76/pitch.csv")) < 1.70, "tone")
 print("av76 DMA timing and pitch checked")
+
+trials77 = audio_trials(77)
+require(len(trials77) == 4 and all(r["missing"] == r["plc_repaired"] == r["plc_residual"] == "0"
+                                  and r["shared"] == "214" for r in trials77), "av77 continuity")
+print("av77 complete, including repeat")

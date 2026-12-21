@@ -20,6 +20,7 @@
 | 74 | av74 | 只延后诊断明细，跨重载回采 | 同窗 P95 下降 13.09 ms，[15 分钟重测](soak74.md) 65.80% | [实板对照](../experiments/av74/README.md) |
 | 75 | av75 | 队列和帧内保调分档对照 | P95 45.63 ms 但缺 606 点，不放行 | [实板对照](../experiments/av75/README.md) |
 | 76 | av76 | 5 ms 送数和慢帧保护 | P95 55.77 ms，回采缺样 0，启动补偿 11 点 | [实板对照](../experiments/av76/README.md) |
+| 77 | av77 | 慢帧保护收窄 | 首战两轮 P95 52.74 / 59.16 ms，缺样 0 | [实板对照](../experiments/av77/README.md) |
 
 ## Mode 0 绘制、动态首战与跨游戏反馈
 
