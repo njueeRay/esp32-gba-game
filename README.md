@@ -6,7 +6,7 @@
 
 ## 先读结果
 
-[av61–71 版本 Index 与首战复盘](docs/battle.md)及[av68 独立复核](docs/soak68.md)记录三版半小时首战循环。av67 在预热后最低 61.21% 原速，LCD 平均更新 13.06 Hz。av68 首次运行中断，重测预热后独立完成 1,816.17 秒，最低 61.12%。仓库 firmware 仍提供 av50，后续版本均为独立实验补丁。
+[av61–74 版本 Index 与首战复盘](docs/battle.md)及[av68 独立复核](docs/soak68.md)记录三版半小时首战循环。av67 在预热后最低 61.21% 原速，LCD 平均更新 13.06 Hz。av68 首次运行中断，重测预热后独立完成 1,816.17 秒，最低 61.12%。仓库 firmware 仍提供 av50，后续版本均为独立实验补丁。
 
 - [按版本查找实验](docs/history.md) · [博客取材路线](docs/story.md) · [数据口径与复核](data/README.md)
 - av50 开启 MIC3，固定隔帧绘制达到原速的 59.76%。动态档达到 62.46%，屏幕更新频率却从 17.85 降到 16.17 Hz。详见[四次同镜像对照](data/history/flex50.csv)。
@@ -15,6 +15,8 @@
 运行 `python tools/check.py` 可在没有板卡和游戏文件时复核已归档的数字。仓库中的实验结果不构成游戏兼容性或量产放行承诺。
 
 [av70 固定与动态对照](experiments/av70/README.md) · [av71 增量与 MIC3 分窗](experiments/av71/README.md)
+
+[av72 按键和中断](experiments/av72/README.md) · [av73 双核重叠](experiments/av73/README.md) · [av74 观测开销](experiments/av74/README.md)
 
 ## 固件
 
