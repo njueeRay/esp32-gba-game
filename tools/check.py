@@ -199,3 +199,28 @@ for version in range(62, 69):
     total += len(group)
 require(total == 47, "capture count")
 print("47 MIC3 windows and 376 checkpoints verified")
+
+# 原表按行号比较。单独验证缺行实验，历史版本继续要求完整匹配。
+proof_check(69, "1")
+audit = rows("data/av69/entry69audit.csv")
+expected = {f"q69{s}{game}{i}" for s in (0, 2) for game in "br" for i in (1, 2)} | {"q692c1"}
+require(len(audit) == 36 and {(r["run"], int(r["frame"])) for r in audit} ==
+        {(k, f) for k in expected for f in range(120, 481, 120)}, "av69 coverage")
+require(all(r["image"] == r["image_ref"] for r in audit), "av69 image")
+require([(r["run"], r["frame"], r["pcm"]) for r in audit if r["pcm"] != r["pcm_ref"]]
+        == [("q690r1", "240", "NA")], "av69 missing TIME")
+samples = rows("data/av69/entry69.csv")
+require(len(samples) == 9 and {r["run"] for r in samples} == expected, "av69 runs")
+require(all(r["missing"] == r["plc_residual"] == "0" for r in samples), "av69 shortages")
+for key in sorted(k for k in expected if k[4] == "b"):
+    parts = [r for r in audit if r["run"] == key and int(r["frame"]) > 240]
+    require(sum(int(r["draws"]) for r in parts) == (81 if key[3] == "0" else 99), key)
+    require(sum(int(r["us"]) for r in parts)*59.7275*.6 < 240e6, key)
+    require((max(int(r["us"]) for r in parts)*59.7275*.6 > 120e6) == (key[3] == "2"), key)
+evidence69 = {r["file"]: r["sha256"] for r in rows("data/av69/identity.csv")}
+for name in expected:
+    for ext in (".bin", ".log", "-mic3.wav", "-tx.wav"):
+        require(re.fullmatch("[0-9a-f]{64}", evidence69[name+ext]), name)
+for path in Path("data/av69").glob("entry*.csv"):
+    require(hashlib.sha256(path.read_bytes()).hexdigest() == evidence69[path.name], path)
+print("av69: 9 captures, 36 image and 35 PCM matches, 1 missing TIME, two slow blocks")
