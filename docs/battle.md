@@ -19,6 +19,7 @@
 | 73 | av73 | 帧尾与后续模拟重叠 | 动态回放省 1.429 ms，短窗首战同步 P95 增 6.31 ms | [实板对照](../experiments/av73/README.md) |
 | 74 | av74 | 只延后诊断明细，跨重载回采 | 同窗 P95 下降 13.09 ms，[15 分钟重测](soak74.md) 65.80% | [实板对照](../experiments/av74/README.md) |
 | 75 | av75 | 队列和帧内保调分档对照 | P95 45.63 ms 但缺 606 点，不放行 | [实板对照](../experiments/av75/README.md) |
+| 76 | av76 | 5 ms 送数和慢帧保护 | P95 55.77 ms，回采缺样 0，启动补偿 11 点 | [实板对照](../experiments/av76/README.md) |
 
 ## Mode 0 绘制、动态首战与跨游戏反馈
 
