@@ -76,11 +76,11 @@ require(water == {"q571r1": 110, "q571r2": 110, "q573r1": 187, "q573r2": 153}, w
 print("av57 watermarks OK")
 
 
-def proof_check(version):
+def proof_check(version, baseline="0"):
     proof = rows(f"data/av{version}/proof.csv")
     require(len(proof) == 46, "two 23-checkpoint sequences")
     for old, new in zip(proof[:23], proof[23:]):
-        require(old.pop("switch") == "0" and new.pop("switch") == "3", "switches")
+        require(old.pop("switch") == baseline and new.pop("switch") == "3", "switches")
         require(old == new, f"av{version} frame {old['frame']}")
     for record in rows(f"data/av{version}/identity.csv"):
         if record["file"].endswith(".h"):
@@ -113,3 +113,15 @@ for version in (57, 58, 60):
             record = increment["fast/pitch/" + run["run"] + suffix]
             require(int(record["bytes"]) > 0 and re.fullmatch("[0-9a-f]{64}", record["sha256"]), record)
 print("av60 checks OK, 17 capture records indexed")
+
+proof_check(62, "1")
+def tile_runs(version):
+    runs = rows(f"data/av{version}/entry{version}.csv")
+    require(len(runs) == len({r["run"] for r in runs}) > 0, "unique captures")
+    for r in runs:
+        require(r["image4"] == r["pcm4"] == "4", r["run"])
+    return {r["run"]: r for r in runs}
+
+
+require(set(tile_runs(62)) == {"q621r1", "q623r1"}, "av62 coverage")
+print("av62 tile checks OK")
