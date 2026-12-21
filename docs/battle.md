@@ -121,3 +121,5 @@ av65 每 24 帧根据近期计算耗时选择绘制 12、11 或 8 幅。av66 改
 [av62](../data/av62/entry62.csv) · [av63](../data/av63/entry63.csv) · [av64](../data/av64/entry64.csv) · [av65](../data/av65/entry65.csv) · [av66](../data/av66/entry66.csv) · [av67](../data/av67/entry67.csv) · [av68](../data/av68/entry68.csv) · [工程与 PR](https://github.com/njueeRay/esp32-gba-game/pulls?q=is%3Apr+is%3Amerged)。原始快照、截图、录音、制品及主机日志留存本机。
 
 [绘制帧与跳帧的核心耗时拆分](frame-cost.md)
+
+[av70 同镜像绘制对照与验收](../experiments/av70/README.md)
