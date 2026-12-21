@@ -95,3 +95,21 @@ require({r["run"] for r in runs if r["image4"] != "4" or r["pcm4"] != "4"}
         == {"q583a1"}, "av58 script exception")
 require(all(int(r["plc_residual"]) == 0 for r in runs), "av58 residual")
 print("av58 checks OK, Apotris excluded from historical comparison")
+
+proof_check(60)
+runs = rows("data/av60/entry60.csv")
+require(len(runs) == 4 and {r["run"] for r in runs} ==
+        {"q601r1", "q603r1", "q603r2", "q603a1"}, "av60 coverage")
+require(all(r["image4"] == r["pcm4"] == "4" and int(r["missing"]) == 0
+            for r in runs), "av60 replay")
+require(next(r for r in runs if r["run"] == "q603a1")["fps"] == "43.742", "Apotris")
+increment = {r["path"]: r for r in rows("data/av60/increment.csv")}
+for version in (57, 58, 60):
+    table = Path(f"data/av{version}/entry{version}.csv")
+    require(hashlib.sha256(table.read_bytes()).hexdigest() ==
+            increment["fast/pitch/" + table.name]["sha256"], table)
+    for run in rows(table):
+        for suffix in ("-mic3.wav", "-tx.wav", ".log"):
+            record = increment["fast/pitch/" + run["run"] + suffix]
+            require(int(record["bytes"]) > 0 and re.fullmatch("[0-9a-f]{64}", record["sha256"]), record)
+print("av60 checks OK, 17 capture records indexed")
