@@ -180,3 +180,22 @@ require(all(r["missing"] == r["repaired"] == r["residual"] == "0" for r in block
 require(all(int(r["us"]) * 59.7275 * 0.6 < 120e6 for r in blocks67[6:]), "av67 minimum")
 require([int(runs67[f"q672r{i}"]["missing"]) for i in range(1, 4)] == [48]*3, "av67 gap")
 print("av66–67 feedback and warm replay checks OK")
+
+runs68 = audit_runs(68, 13)
+require([int(runs68[f"q680r{i}"]["missing"]) for i in range(1, 4)] == [14, 0, 0], "control")
+enabled = [r for k, r in runs68.items() if k[3] == "2"]
+require(len(enabled) == 9 and not any(int(r["missing"]) for r in enabled), "temporary reserve")
+water = rows("data/av68/entry68water.csv")
+require([int(r["after"]) for r in water if r["run"].startswith("q682")] == [43, 47, 43], "runway")
+raw_index = {r["path"]: r["sha256"] for r in rows("data/av68/increment.csv")}
+total = 0
+for version in range(62, 69):
+    for record in rows(f"data/av{version}/identity.csv"):
+        name = record["file"]
+        if name.startswith("q") or name == f"av{version}.bin":
+            require(raw_index["fast/pitch/" + name] == record["sha256"], name)
+    group = tile_runs(version)
+    require(not any(int(r["plc_residual"]) for r in group.values()), "residual")
+    total += len(group)
+require(total == 47, "capture count")
+print("47 MIC3 windows and 376 checkpoints verified")
