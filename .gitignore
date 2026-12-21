@@ -1,0 +1,16 @@
+.local/
+*.bin
+*.wav
+*.pcm
+*.mp3
+*.gba
+*.sav
+*.log
+*.zip
+*.tgz
+.env*
+__pycache__/
+build/
+firmware/components/
+firmware/upstream/
+firmware/sdkconfig

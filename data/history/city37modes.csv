@@ -1,0 +1,5 @@
+log,light,normal,pressure,active,reduced,emu95_ms,worst_ms,frame,lcd_max_ms,card
+b35u1,32,208,0,0,123,22.72,50.72,443,88.0,/sd/SYNC097.BIN
+b36u1,32,208,0,6,123,22.51,50.34,443,173.1,/sd/SYNC098.BIN
+b37u1,32,208,0,9,123,22.53,50.34,443,174.56,/sd/SYNC099.BIN
+b37u2,32,208,0,9,123,22.52,50.34,443,175.47,UART-b37u2
