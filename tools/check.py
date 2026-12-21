@@ -369,3 +369,42 @@ for length, active in [(5, 23837), (20, 5962)]:
     require(len(windows) == 12 and sum(int(r["active"]) for r in windows) == active, "av73 active")
     require(all(r["weak"] == r["rail_samples"] == "0" for r in windows), "av73 MIC3")
 print("av73 checked: 24 paired checkpoints, 12 MIC3 recordings and 993 frame fences after warmup")
+
+for file in rows("data/av74/identity.csv"):
+    if file["file"].endswith(".csv"):
+        require(hashlib.sha256((Path("data/av74")/file["file"]).read_bytes()).hexdigest()
+                == file["sha256"], file["file"])
+boundary = rows("data/av74/boundary74.csv")
+require({r["run"]: int(r["missing"]) for r in boundary}
+        == {"q740b1": 223, "q740b2": 220, "q742b1": 0, "q742b2": 0}, "boundary shortages")
+captures74 = tile_runs(74)
+require(len(captures74) == 4, "capture count")
+for row in boundary:
+    record = captures74[row["run"]]
+    require(record["paired_frames"] == "162" and record["missing"] == row["missing"]
+            and record["plc_residual"] == "0", record)
+for length, active in [(5, 9580), (20, 2393)]:
+    windows = [r for r in rows("data/av74/mic74.csv") if int(r["ms"]) == length]
+    require(len(windows) == 4 and sum(int(r["active"]) for r in windows) == active, "av74 active")
+    require(all(r["weak"] == r["rail_samples"] == "0" for r in windows), "av74 MIC3")
+timeline = rows("data/av74/timeline74.csv")
+for name in [*captures74, "long740", "long742"]:
+    records = [r for r in timeline if r["run"] == name]
+    require([int(r["frame"]) for r in records] == list(range(120, 841 if name in captures74 else 2881, 120)), name)
+    require(all(r["view"] == battle_views[i % 6] and r["residual"] == "0" for i, r in enumerate(records)), name)
+for name in ["long740", "long742"]:
+    require(all(x[k] == y[k] for x, y in zip(full73, [r for r in timeline if r["run"] == name])
+                for k in ("image", "pcm")), name)
+for version in [72, 73, 74]:
+    doc = Path(f"experiments/av{version}/README.md")
+    for link in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8-sig")):
+        if not link.startswith(("https://", "#")):
+            require((doc.parent / link.split("#")[0]).is_file(), link)
+print("av74 replay boundaries, equal checkpoints, evidence and links OK")
+for k, missing, draws in [("long740", 1001, 993), ("long742", 0, 999)]:
+    blocks = [r for r in timeline if r["run"] == k and int(r["frame"]) > 720]
+    require(sum(int(r["missing"]) for r in blocks) == missing == int(blocks[-1]["repaired"]), k)
+    require(sum(int(r["draws"]) for r in blocks) == draws, k)
+restored = rows("data/av74/recovery74.csv")
+require(len(restored) == 10 and restored[-1]["frame"] == "1200", "restore")
+require(all(r["errors"] == r["gaps"] == r["cumulative_residual"] == "0" for r in restored), "restore audio")
