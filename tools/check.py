@@ -330,3 +330,28 @@ for record in rows("data/av71/identity.csv"):
         require(hashlib.sha256((Path("data/av71")/record["file"]).read_bytes()).hexdigest()
                 == record["sha256"], record["file"])
 print("av71 checked: 8 captures, 27 aligned MIC3 records, 46 late samples compensated on av68")
+
+def wait_rows(version, path):
+    folder = Path(f"data/av{version}")
+    for row in rows(folder/"identity.csv"):
+        if row["file"].endswith(".csv"):
+            require(hashlib.sha256((folder/row["file"]).read_bytes()).hexdigest() == row["sha256"], row)
+    data = [r for r in rows(folder/f"waits{version}.csv") if r["run"] == f"wait{version}{path}"]
+    require([int(r["frame"]) for r in data] == list(range(120, 2881, 120)), "replay")
+    for r in data:
+        require(sum(int(v) for k, v in r.items() if k.endswith("_cycles") and k != "wait_cycles")
+                == int(r["wait_cycles"]), "wait attribution")
+        require(r["other_n"] == r["room_n"] == r["residual"] == "0", "unexpected wait or residual")
+    return data[6:]
+
+
+from statistics import median
+for path, expected in [(0, 1752150022), (2, 1848049094)]:
+    blocks72 = wait_rows(72, path)
+    require(sum(int(r["wait_cycles"]) for r in blocks72) == expected, "av72 cycles")
+    require(sum(int(r["finish_n"]) for r in blocks72) == 750, "av72 finishes")
+keys72 = rows("data/av72/key72.csv")
+require(len(keys72) == 6 and median(int(r["changed_done_us"]) for r in keys72) == 109979.5, "GPIO0")
+require(all(r["neutral_crc"] != r["changed_crc"] and int(r["to_set_us"]) <= int(r["to_draw_us"])
+            <= int(r["changed_done_us"]) for r in keys72), "display response")
+print("av72 checked: two wait traces and six GPIO0 trials")

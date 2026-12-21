@@ -1,0 +1,460 @@
+--- a/main/bench.c
++++ b/main/bench.c
+@@ -93,13 +93,26 @@
+ 
+ static int setting;
+ static volatile unsigned vframe;
++static bool probing;
++static volatile unsigned press_time;
++static unsigned served,down_at,read_at,press_frame;
++static unsigned send_at,delivery,visual_crc;
++static void boot_irq(void *unused){
++ unsigned now=(unsigned)esp_timer_get_time();
++ if(!press_time || now-press_time>65000)press_time=now;
++}
+ static uint32_t *meta;
+ static unsigned src_total,stream_total,consumed;
+ static uint16_t *source;
+ static void worker(void*arg){
+  while(1){
+   xSemaphoreTake(ready,portMAX_DELAY);
++  if(probing)send_at=(unsigned)esp_timer_get_time();
+   show(source);
++  if(probing){
++   sync_dma();delivery=(unsigned)esp_timer_get_time();
++   printf("DISPLAY %u %u %u %08x\n",vframe,send_at,delivery,visual_crc);
++  }
+   if(meta){sync_dma();if(vframe<1000)meta[vframe]=esp_timer_get_time();}
+   xSemaphoreGive(idle);
+  }
+@@ -133,6 +146,11 @@
+ #include <stdarg.h>
+ // Save short measurement windows in RAM, keeping console I/O out of playback.
+ static char summary[4096];
++// Short captures retain the original path. Long replays mirror records
++// in PSRAM so an interrupted host logger does not invalidate the run.
++enum { audit_limit = 512 * 1024 };
++static char *audit;
++static unsigned audit_bytes;
+ static unsigned used;
+ static void record_stats(bool armed,const char *fmt,...) {
+  va_list ap;
+@@ -141,6 +159,11 @@
+   int sz=vsnprintf(summary+used,sizeof(summary)-used,fmt,ap);
+   if(sz<0 || (unsigned)sz>=sizeof(summary)-used)abort();
+   used+=sz;
++ }else if(audit && audit_bytes < audit_limit-192){
++    int n=vsnprintf(audit+audit_bytes,192,fmt,ap);
++    if(n<=0 || n>=192)abort();
++    fputs(audit+audit_bytes,stdout);
++    audit_bytes+=n;
+  }else vprintf(fmt,ap);
+  va_end(ap);
+ }
+@@ -303,7 +326,12 @@
+ 
+ static bool realtime;
+ static unsigned reserve_frames,boosted;
++// Only direct playback after a recent costly frame needs this extra runway.
++// The flag is frozen at boot. Mode 0 is the same density policy without it.
++static bool runway_enabled,runway_pending;
++static unsigned runway_left,runway_hits,recent_stall;
+ static int hold_us;
++unsigned tile_fast;
+ unsigned core_path,dma_extra,profile_cycles[6];
+ static unsigned policy;
+ static int compute_us,mean_us=24000;
+@@ -350,6 +378,9 @@
+    // Refill gradually at low water and allow one extra block for 30 frames.
+    size=n;
+    if(reserve_frames && count<200)size+=200-count;
++   if(runway_pending && runway_left && count<480){
++    size+=64;runway_pending=false;runway_hits++;
++   }
+   }
+   int64_t began=esp_timer_get_time();
+   if(algo)stretch_pcm(n,size);else linear_pcm(n,size);
+@@ -361,7 +392,7 @@
+  if(realtime || ((policy==2 || (policy==3 && compute_us<18000 && mean_us<21000)) && running && count>1120)){
+   int64_t before=esp_timer_get_time();
+   int bound=280000;
+-  int high=realtime?(reserve_frames?736:576):1300;
++  int high=realtime?(reserve_frames?736:runway_left?640:576):1300;
+   if(policy){
+    bound=7300;
+    // In very light scenes retain normal speed pacing and avoid overflow.
+@@ -412,21 +443,159 @@
+  return buf;
+ }
+ extern bool szpCanFill(struct GBAVideoRenderer*);
+-#include "raster46.h"
++/* SPSC queue for the software renderer only. Producer owns all register
++ * and video memory writes. Drain before these writes and before presentation.
++ * Individual line indices are immutable until the consumer reports completion. */
++static struct GBAVideoRenderer *raster_target;
++static TaskHandle_t raster_task;
++static bool relax_wait;
++static bool first_wake;
++static unsigned wakes,full_waits;
++struct barrier {unsigned pc,count,cycles,backlog,maximum;};
++static struct barrier why[16];
++static void add_wait(unsigned pc,unsigned elapsed,unsigned pending){
++ unsigned i=0;
++ for(;i<15 && why[i].pc && why[i].pc!=pc;i++);
++ struct barrier *p=why+i;
++ p->pc=i==15?1:pc;
++ p->count++; p->cycles+=elapsed; p->backlog+=pending;
++ if(pending>p->maximum)p->maximum=pending;
++}
++static unsigned issued,finished,flushed,drains,rows_done,wait_cycles,max_pending;
++static uint32_t raster_queue[256];
++static inline unsigned clock_rd(void){unsigned x;__asm__ volatile("rsr.ccount %0":"=a"(x)::"memory");return x;}
++// The software backend returns the masked IO value synchronously.
++static uint16_t rasterMask(unsigned a,uint16_t v){
++ if(a==0)return v&0xfff7;
++ if(a==8||a==10)return v&0xdfff;
++ if(a>=0x10 && a<0x20)return v&0x1ff;
++ if(a==0x48||a==0x4a)return v&0x3f3f;
++ if(a==0x50)return v&0x3fff;
++ if(a==0x52)return v&0x1f1f;
++ if(a==0x54)return (v&31)>16?16:v&31;
++ return v;
++}
++static void raster_worker(void *ctx){
++ unsigned head=0;
++ for(;;){
++  ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
++  while(head!=__atomic_load_n(&issued,__ATOMIC_ACQUIRE)){
++   uint32_t token=raster_queue[head&255];
++   if(token&0x80000000u){
++    unsigned reg=(token>>16)&255;
++    uint16_t value=token;
++    if(raster_target->writeVideoRegister(raster_target,reg,value)!=rasterMask(reg,value))abort();
++   }else raster_target->drawScanline(raster_target,token);
++   head++;
++   __atomic_store_n(&finished,head,__ATOMIC_RELEASE);
++  }
++ }
++}
++void __attribute__((noinline,section(".iram1.rasterSync"))) rasterSync(void){
++ unsigned goal=__atomic_load_n(&issued,__ATOMIC_RELAXED);
++ if(goal==flushed)return;
++ unsigned tail=__atomic_load_n(&finished,__ATOMIC_ACQUIRE);
++ if(goal!=tail){
++  unsigned start=clock_rd();
++  if(goal-tail>max_pending)max_pending=goal-tail;
++  xTaskNotifyGive(raster_task);
++  while(goal!=__atomic_load_n(&finished,__ATOMIC_ACQUIRE)){
++   // Poll in short intervals without continuously issuing barriers to shared RAM.
++   if(relax_wait) __asm__ volatile(".rept 36\n nop\n .endr" ::: "memory");
++   if(clock_rd()-start>24000000U)abort();
++  }
++  unsigned delta=clock_rd()-start;
++  drains++;wait_cycles+=delta;
++  add_wait((unsigned)__builtin_return_address(0),delta,goal-tail);
++ }
++ flushed=goal;
++}
++// Producer only. 'flushed' is a lower bound, not a live consumer index.
++// A release by the worker follows all reads of this token and its renderer calls.
++static bool track_progress;
++static unsigned checks58, reused58, full58;
++static inline void rasterMakeRoom(unsigned tail){
++ if(tail-flushed<255)return;
++ checks58++;
++ if(!track_progress){rasterSync();return;}
++ flushed=__atomic_load_n(&finished,__ATOMIC_ACQUIRE);
++ if(tail-flushed<255){reused58++;return;}
++ // Wait for a free slot only. The normal full barriers remain at video
++ // memory mutations, at frame completion, and on unknown register writes.
++ full58++;full_waits++;
++ unsigned start=clock_rd();
++ xTaskNotifyGive(raster_task);
++ do{
++  flushed=__atomic_load_n(&finished,__ATOMIC_ACQUIRE);
++  if(clock_rd()-start>24000000U)abort();
++ }while(tail-flushed>=255);
++ unsigned delta=clock_rd()-start; drains++;wait_cycles+=delta;
++ add_wait(2,delta,tail-flushed);
++}
++void __attribute__((section(".iram1.rasterLine"))) rasterLine(struct GBAVideoRenderer *r,int y){
++ if(r!=raster_target || !raster_task){r->drawScanline(r,y);return;}
++ unsigned tail=__atomic_load_n(&issued,__ATOMIC_RELAXED);
++ rasterMakeRoom(tail);
++ raster_queue[tail&255]=y;
++ __atomic_store_n(&issued,tail+1,__ATOMIC_RELEASE);
++ if(first_wake ? (tail==flushed || (tail&31)==0) : (tail&7)==0){
++  xTaskNotifyGive(raster_task); wakes++;
++ }
++ rows_done++;
++}
++uint16_t rasterWrite(struct GBAVideoRenderer*r,uint32_t a,uint16_t v){
++ unsigned tail=__atomic_load_n(&issued,__ATOMIC_RELAXED);
++ if(!raster_task || r!=raster_target || tail==flushed || a>0x54 || (a&1)){
++  rasterSync();
++  return r->writeVideoRegister(r,a,v);
++ }
++ rasterMakeRoom(tail);
++ raster_queue[tail&255]=0x80000000u|(a<<16)|v;
++ __atomic_store_n(&issued,tail+1,__ATOMIC_RELEASE);
++ if(first_wake ? (tail==flushed || (tail&31)==0) : (tail&7)==0){
++  xTaskNotifyGive(raster_task); wakes++;
++ }
++ return rasterMask(a,v);
++}
++static void rasterStart(struct GBAVideoRenderer *r){
++ if(!(core_path&1) || !szpCanFill(r))return;
++ raster_target=r;
++ if(xTaskCreatePinnedToCore(raster_worker,"raster",8192,NULL,6,&raster_task,1)!=pdPASS)abort();
++}
++
+ static time_t fixture_time(struct mRTCSource *rtc){return 1704067200;}
+ static void fixture_sample(struct mRTCSource *rtc){}
+ static struct mRTCSource fixture={.sample=fixture_sample,.unixTime=fixture_time};
+ void app_main(void){
++ printf("RESET %d\n",(int)esp_reset_reason());
+  mLogSetDefaultLogger(&logger);
+  policy=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?(modecode>>5)&3:3;
+  core_path=policy;policy=3;printf("CORE %u\n",core_path);
+  printf("POLICY %u\n",policy);
+  int mode=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?modecode&31:31;
++ probing=mode==12;
++ if(probing){
++  mode=31;modecode=0;
++  gpio_config_t k={.pin_bit_mask=1ULL<<GPIO_NUM_0,.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE,.intr_type=GPIO_INTR_NEGEDGE};
++  ESP_ERROR_CHECK(gpio_config(&k));
++  esp_err_t err=gpio_install_isr_service(0);
++  if(err!=ESP_ERR_INVALID_STATE)ESP_ERROR_CHECK(err);
++  ESP_ERROR_CHECK(gpio_isr_handler_add(GPIO_NUM_0,boot_irq,NULL));
++ }
++ bool battle=mode==13||mode==14; if(battle){mode=mode==13?31:19;modecode=0;}
++ bool sustain=(mode==15); if(sustain)printf("SUSTAIN 1800\n");
+  bool verify=(mode==30);if(verify)mode=31;
+- bool economy=core_path==2; if(economy)core_path=3;
++ first_wake=core_path>=2; runway_enabled=true;
++ bool economy=core_path==2 || core_path==0; if(economy)core_path=3;
+  bool armed=mode>=16&&mode<=29;
+  int game=armed?(mode>=24?(mode-24)/2:3+(mode-16)/2):-1;
+  if(game==4)game=-1;
++ bool apotris=mode==21;
++ if(apotris)game=1;
++ // 1/3 fixed and 0/2 adaptive; only worker notification cadence changes.
++ bool entry_guard=false; track_progress=true; relax_wait=false; tile_fast=1;
++ if(core_path==1)core_path=3;
++ printf("ENTRY %d\n",entry_guard);
+  if(armed)modecode=0;
+  setting=1;
+  algo=mode&1?3:0;
+@@ -443,12 +612,12 @@
+  spi_flash_mmap_handle_t map;
+  if(game==0)for(int i=0;i<4;i++)pages[i]=16+152+i;
+  int len=game<0?0x1000000:game==0?0x40000:0x400000;
+- if(game==1)len=2097152;
++ if(game==1)len=apotris?4194304:2097152;
+  if(game>0){
+   if(game>=3){
+    len=game==3?262144:1024;
+    rom=ramrom(len,game==3?0x1c4b5dcf:game==5?0xe3ef8bf8:0x97b11744);
+-  }else rom=game==1?ramrom(2097152,0x340e5818):ramrom(2343292,0x95ec96d8);
++  }else rom=game==1?ramrom(len,apotris?0x107f69e0:0x340e5818):ramrom(2343292,0x95ec96d8);
+  }else{
+   esp_err_t e=spi_flash_mmap_pages(pages,len/65536,SPI_FLASH_MMAP_DATA,&rom,&map);
+   if(e||!rom)return;
+@@ -470,7 +639,7 @@
+  c->setVideoBuffer(c,buf,240);
+  uint32_t *hot=heap_caps_calloc(1,32768,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+  if(hot)g->memory.iwram=hot;
+- if(verify)g->rtcSource=&fixture;
++ if(verify||battle||probing)g->rtcSource=&fixture;
+  c->reset(c);g->memory.hw.gpioBase=regs;
+  printf("READY iwram=%p vram=%p save=%d hw=%x\n",g->memory.iwram,g->video.vram,(int)g->memory.savedata.type,(unsigned)g->memory.hw.devices);
+  if(!ruby||experiment>=3)g->idleOptimization=IDLE_LOOP_DETECT;
+@@ -487,6 +656,15 @@
+ 
+  ESP_ERROR_CHECK(game_audio_start(bus0,c));
+  rasterStart(g->video.renderer);
++ void *checkpoint=NULL;
++ if(battle){
++  if(c->stateSize(c)!=397312)abort();
++  if(!armed){
++    audit=heap_caps_malloc(audit_limit,MALLOC_CAP_SPIRAM);
++    if(!audit)abort();
++  }
++  checkpoint=ramrom(397312,0xbd0cdeba);
++ }
+  if(armed)enable_capture();
+  printf("PROFILE %d free=%u ext=%u left=%p right=%p\n",experiment,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),l,r);
+  int64_t start=0,prev=esp_timer_get_time();
+@@ -496,7 +674,10 @@
+   if(armed&&f==241)start_capture();
+   if(armed&&f>480&&rx_finished&&txpos==REC){fputs(summary,stdout);dump_data();}
+   if(!armed&&uart_ll_get_rxfifo_len(&UART0)){
+-   uint8_t ch=0;uart_ll_read_rxfifo(&UART0,&ch,1);select_mode(ch);
++   uint8_t ch=0;uart_ll_read_rxfifo(&UART0,&ch,1);if(ch==250 && audit){
++    printf("LEDGER %u %08x\n",audit_bytes,(unsigned)esp_rom_crc32_le(0,(void*)audit,audit_bytes));fflush(stdout);
++    fwrite(audit,1,audit_bytes,stdout);fflush(stdout);
++   }else select_mode(ch);
+   }
+   if(f%120==1){start=esp_timer_get_time();peak=pcm=draws=0;lost=blanks;total=outframes;nz=nonzero;bad=blocks;}
+   int64_t tick=esp_timer_get_time();
+@@ -515,19 +696,62 @@
+    if(f==418||f==540)key=16;
+    if(f>840){if(f%90==10)key=(f/360)%2?16:32; if(f%90==30)key=1;}
+   }
+-  if(game==1)key=f==360?8:(f==440||f==520)?1:0;
++  if(apotris){
++   key=0;
++   if((f>=60&&f<=180&&f%30==0)||(f>=340&&(f-340)%90==0))key=1;
++   if(f>=400&&(f-400)%90==0)key=64;
++   if((f>=360&&f<372)||(f>=540&&f<552))key=16;
++  }
++  else if(game==1)key=f==360?8:(f==440||f==520)?1:0;
+   if(game==2)key=f==60||f==180?8:f%60==30?1:f%60==45?64:f%60==0?16:0;
+   if(game==3)key=f==120?1:f<150||(f-150)%30?0:(16u<<(((f-150)/30)%4));
+   if(game==5)key=f%180==80?32:f%180==140?16:0;
+   if(game==6){static unsigned k[]={64,16,128,32};key=f%30==0?k[(f/30-1)%4]:0;}
++  if(sustain && f>1800)key=0;
++  if(battle){
++   if((f-1)%720==0){
++    if(!c->loadState(c,checkpoint))abort();
++    rasterSync();
++    blip_clear(l);blip_set_rates(l,c->frequency(c),16000);
++    if(!armed)record_stats(false,"REPLAY %d\n",f);
++    if(f==1)prev=esp_timer_get_time();
++   }
++   key=(f-1)%12<5?1:0;
++  }
++  unsigned pressed=press_time;
++  if(probing){
++   if(pressed!=served){
++    served=pressed;down_at=pressed;read_at=(unsigned)esp_timer_get_time();press_frame=f;
++   }
++   key=(press_frame && (f-press_frame<3 || !gpio_get_level(GPIO_NUM_0)))?8:0;
++  }
+   c->setKeys(c,key);
+-  // Optional throughput trial. Keep regular 3-frame spacing under sustained load.
+-  static int cadence=2;
+-  if(economy && (f-1)%12==0){
+-   if(mean_us>=29600)cadence=3;
+-   if(mean_us<25100)cadence=2;
+-  }
+-  int paint=f%cadence==0;
++  if(probing && press_frame==f)
++    printf("PRESS %u %u %u %u %d\n",press_frame,down_at,read_at,(unsigned)esp_timer_get_time(),gpio_get_level(GPIO_NUM_0));
++  // Feedback uses only execution time. No game identity, no audio clock changes.
++  // Each 24-frame group ends in a draw. No adjacent displayed frames are
++  // separated by more than three simulation frames, including transitions.
++  static int density=12;
++  int pos=(f-1)%24+1;
++  static int64_t group_start;
++  if(economy && pos==1){
++    // Include audio processing, queue waits and LCD stalls. At 60% game
++    // speed the 24-frame budget is 669.7 ms. Keep some margin for jitter.
++    int64_t now_us=esp_timer_get_time();
++    int64_t cost=now_us-group_start;
++    if(group_start){
++      static unsigned saturated;
++      if(cost>=815000) saturated=2;
++      else if(cost<770000 && saturated) saturated--;
++      if(saturated)density=12;
++      else if(cost>=715000)density=8;
++      else if(cost>=653000)density=density>=11?10:8;
++      else if(cost<552000)density=12;
++      else if(cost<606000 && density<12)density++;
++    }
++    group_start=now_us;
++  }
++  int paint=pos*density/24!=(pos-1)*density/24;
+   if(paint)xSemaphoreTake(idle,portMAX_DELAY);
+   g->video.frameskipCounter=paint?0:1;
+   int64_t t1=esp_timer_get_time(); waitus+=t1-tick;
+@@ -584,24 +808,54 @@
+    if(recovering && mean_us<14500)recovering=false;
+    if(!recovering && !realtime && scene==1 && mean_us<16600 && queued>900)realtime=true;
+    if(reserve_frames)reserve_frames--;
+-   if(realtime && queued<128)reserve_frames=30;
++   // The scene detector covers 24 pairs of frames. Carry one extra
++   // 160-sample block across that history horizon on a mode change.
++   if(realtime && queued<128 && reserve_frames<30)reserve_frames=30;
++   if(entry_guard && realtime && !old)reserve_frames=48;
+    if(realtime && (scene!=1 || mean_us>18200 || queued==0))realtime=false;
+    if(!realtime)reserve_frames=0;
+    else if(reserve_frames)boosted++;
+    if(meta&&f<1000)meta[15000+f]=(queued<<4)|(steady==64?8:0)|(realtime?4:0)|scene;
++   if(t2-t1>=28000)recent_stall=120;
++   else if(recent_stall)recent_stall--;
++   if(!realtime){runway_pending=false;runway_left=0;}
++   else if(!old && runway_enabled && recent_stall && queued<=1600){
++    runway_pending=true;runway_left=48;
++   }else if(runway_left)runway_left--;
+    transitions+=old!=realtime;
+   }
+   compute_us=t2-t1;feed(n,adapt,now-prev);prev=now+hold_us;sound+=esp_timer_get_time()-t2;
+   if(meta&&f<1000)meta[f<800?3200+f:4400+f]=hold_us;
+   if(hold_us>peak_hold){peak_hold=hold_us;peak_frame=f;}
++  if(probing && paint)visual_crc=esp_rom_crc32_le(0,(void*)buf,76800);
+   if(paint){vframe=f;source=buf;xSemaphoreGive(ready);draws++;}
++  if(battle && f%120==0){
++   uint32_t check=0;
++   for(int i=0;i<38400;i++){
++    unsigned p=buf[i];
++    uint8_t val=(p>>8&224)|(p>>6&28)|(p>>3&3);
++    check=check*33+val;
++   }
++   record_stats(armed,"VIEW %d %08x\n",f,(unsigned)check);
++  }
+   if(f%120==0){xSemaphoreTake(idle,portMAX_DELAY);sync_dma();xSemaphoreGive(idle);}
+   frames[(f-1)%120]=esp_timer_get_time()-tick;
+   if(f%120==0){
+    int64_t us=esp_timer_get_time()-start;
++   if(!armed)printf("ROOM %d %u %u %u\n",f,checks58,reused58,full58);
++   checks58=reused58=full58=0;
+    if(!armed)printf("RASTER %d %u %u %u %u %u\n",f,rows_done,drains,wait_cycles,max_pending,dma_extra);
++   if(!armed){
++    for(int j=0;j<16;j++)if(why[j].count)
++      printf("BARRIER %d %08x %u %u %u %u\n",f,why[j].pc,why[j].count,why[j].cycles,why[j].backlog,why[j].maximum);
++    printf("WAKE %d %u\n",f,wakes);
++   }else if(f==360||f==480){
++    record_stats(true,"STALL %d %u %u %u %u %u\n",f,wait_cycles,drains,max_pending,wakes,full_waits);
++   }
++   memset(why,0,sizeof(why));wakes=full_waits=0;
+    rows_done=drains=wait_cycles=max_pending=dma_extra=0;
+    record_stats(armed,"HOLD %d %d %d\n",f,peak_hold,peak_frame);peak_hold=peak_frame=0;
++   record_stats(armed,"PAD %d %u %u\n",f,runway_hits,runway_left);
+    record_stats(armed,"RESERVE %d %u %u\n",f,boosted,reserve_frames);
+    record_stats(armed,"PACE %d %u %u %d\n",f,nearframes,transitions,mean_us);
+    record_stats(armed,"TIME %d %u %u %u %08x\n",f,waitus,emu,sound,hash);waitus=emu=sound=hash=0;
+--- a/upstream/src/gba/renderers/software-mode0.c
++++ b/upstream/src/gba/renderers/software-mode0.c
+@@ -146,6 +146,23 @@
+ 		x = 0; \
+ 	}
+ 
++
++extern unsigned tile_fast;
++// A common order bit above the incoming pixel guarantees every slot accepts it.
++// No zero nibble, no object window, no partial tile.
++#define QUICK_NoBlendNO_OBJWIN \
++ if (tile_fast && !GBA_TEXT_MAP_HFLIP(mapData) && \
++     !((tileData-0x11111111u) & ~tileData & 0x88888888u)) { \
++    uint32_t floorBits = (pixel[0]&pixel[1]) & (pixel[2]&pixel[3]) & \
++                         (pixel[4]&pixel[5]) & (pixel[6]&pixel[7]); \
++    if ((floorBits & FLAG_ORDER_MASK) > (flags | 65535u)) { \
++        for (int j=0;j<8;j++) {pixel[j]=(flags & ~FLAG_TARGET_2) | palette[tileData&15];tileData>>=4;} \
++        pixel+=8;continue; \
++    } \
++ }
++#define QUICK_BlendNO_OBJWIN QUICK_NoBlendNO_OBJWIN
++#define QUICK_NoBlendOBJWIN
++#define QUICK_BlendOBJWIN
+ #define DRAW_BACKGROUND_MODE_0_TILES_16(BLEND, OBJWIN) \
+ 	for (; tileX < tileEnd; ++tileX) { \
+ 		mapData = background->mapCache[(localX >> 3) & 0x3F]; \
+@@ -163,6 +180,7 @@
+ 		} \
+ 		LOAD_32(tileData, charBase, vram); \
+ 		if (tileData) { \
++			QUICK_ ## BLEND ## OBJWIN \
+ 			if (!GBA_TEXT_MAP_HFLIP(mapData)) { \
+ 				BACKGROUND_DRAW_PIXEL_16(BLEND, OBJWIN, 0); \
+ 				BACKGROUND_DRAW_PIXEL_16(BLEND, OBJWIN, 1); \

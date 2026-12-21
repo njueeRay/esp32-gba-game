@@ -1,0 +1,7 @@
+event,role,local_time,observation
+av68,UART,2026-12-21T20:26:59.178406,last_complete_block_37080
+av68,parent_hub,2026-12-21T20:27:03,arrival
+av68,CH340K,2026-12-21T20:27:03,arrival
+av72,native_USB,2026-12-21T21:44:09,arrival_after_flash
+av72,parent_hub,2026-12-21T20:27:03,last_arrival_unchanged
+av72,CH340K,2026-12-21T20:27:03,last_arrival_unchanged
