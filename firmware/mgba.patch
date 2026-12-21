@@ -1,0 +1,1058 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1182,7 +1182,7 @@
+ 	endif()
+ endif()
+ 
+-include(CPack)
++include(CPackComponent)
+ 
+ cpack_add_component_group(base)
+ cpack_add_component(${BINARY_NAME} GROUP base)
+--- a/src/arm/arm.c
++++ b/src/arm/arm.c
+@@ -1,3 +1,5 @@
++#pragma GCC optimize ("O3")
++#include "../gba/hle-bios.h"
+ /* Copyright (c) 2013-2014 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -236,13 +238,31 @@
+ 	}
+ }
+ 
+-void ARMRunLoop(struct ARMCore* cpu) {
++void __attribute__((section(".iram1.ARMRunLoop"))) ARMRunLoop(struct ARMCore* cpu) {
+ 	if (cpu->executionMode == MODE_THUMB) {
+ 		while (cpu->cycles < cpu->nextEvent) {
+ 			ThumbStep(cpu);
+ 		}
+ 	} else {
+ 		while (cpu->cycles < cpu->nextEvent) {
++            // HLE StallCall: SUBS r11,r11,#4 ; BHI to SUBS.
++            // For zero-wait BIOS a taken pair costs 4 cycles. Leave a full
++            // pair for the interpreter so flags, prefetch and branch bookkeeping
++            // come from stock instructions before any observable event.
++            if (cpu->prefetch[0]==0xe25bb004U && cpu->prefetch[1]==0x8afffffdU &&
++                (const void*)cpu->memory.activeRegion==(const void*)hleBios &&
++                (unsigned)cpu->gprs[ARM_PC]<0x4000 &&
++                !cpu->memory.activeSeqCycles32 && !cpu->memory.activeNonseqCycles32 &&
++                cpu->cycles>=0 && cpu->gprs[11]>=12) {
++                int room=cpu->nextEvent-cpu->cycles-4;
++                if(room>=4){
++                    int n=cpu->gprs[11]-5;
++                    if(n>room)n=room;
++                    n &= ~3;
++                    cpu->gprs[11]-=n;
++                    cpu->cycles+=n;
++                }
++            }
+ 			ARMStep(cpu);
+ 		}
+ 	}
+--- a/src/arm/isa-arm.c
++++ b/src/arm/isa-arm.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2014 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -168,7 +169,7 @@
+ // Instruction definitions
+ // Beware pre-processor antics
+ 
+-ATTRIBUTE_NOINLINE static void _additionS(struct ARMCore* cpu, int32_t m, int32_t n, int32_t d) {
++ATTRIBUTE_NOINLINE static void __attribute__((section(".iram1.hotflags"))) _additionS(struct ARMCore* cpu, int32_t m, int32_t n, int32_t d) {
+ 	cpu->cpsr.flags = 0;
+ 	cpu->cpsr.n = ARM_SIGN(d);
+ 	cpu->cpsr.z = !d;
+@@ -176,7 +177,7 @@
+ 	cpu->cpsr.v = ARM_V_ADDITION(m, n, d);
+ }
+ 
+-ATTRIBUTE_NOINLINE static void _subtractionS(struct ARMCore* cpu, int32_t m, int32_t n, int32_t d) {
++ATTRIBUTE_NOINLINE static void __attribute__((section(".iram1.hotflags"))) _subtractionS(struct ARMCore* cpu, int32_t m, int32_t n, int32_t d) {
+ 	cpu->cpsr.flags = 0;
+ 	cpu->cpsr.n = ARM_SIGN(d);
+ 	cpu->cpsr.z = !d;
+@@ -184,7 +185,7 @@
+ 	cpu->cpsr.v = ARM_V_SUBTRACTION(m, n, d);
+ }
+ 
+-ATTRIBUTE_NOINLINE static void _neutralS(struct ARMCore* cpu, int32_t d) {
++ATTRIBUTE_NOINLINE static void __attribute__((section(".iram1.hotflags"))) _neutralS(struct ARMCore* cpu, int32_t d) {
+ 	cpu->cpsr.n = ARM_SIGN(d);
+ 	cpu->cpsr.z = !d; \
+ 	cpu->cpsr.c = cpu->shifterCarryOut; \
+@@ -466,6 +467,32 @@
+ 	DEFINE_LOAD_STORE_MULTIPLE_INSTRUCTION_EX_ARM(NAME ## SIB,  LS,                               , ARM_MS_PRE_ ## LS, ARM_MS_POST_ ## LS, IB, POST_BODY) \
+ 	DEFINE_LOAD_STORE_MULTIPLE_INSTRUCTION_EX_ARM(NAME ## SIBW, LS, ADDR_MODE_4_WRITEBACK_ ## NAME, ARM_MS_PRE_ ## LS, ARM_MS_POST_ ## LS, IB, POST_BODY)
+ 
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionB(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionBL(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionBX(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionADD_ASR(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionADD_LSL(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionADD_LSR(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionADD_ROR(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionADDI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionADDSI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionSUB_LSL(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionSUBSI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionSUBI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionBICI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionMOV_LSL(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionMOVS_LSR(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionMOVI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionMUL(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionCMPI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionANDI(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionORR_LSL(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionLDRIPU(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionSTRIPU(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionLDRBIU(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionLDRBIPU(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionSTRBIU(struct ARMCore*,uint32_t);
++static void __attribute__((section(".iram1.hotarm"))) _ARMInstructionSTRBIPU(struct ARMCore*,uint32_t);
+ // Begin ALU definitions
+ 
+ DEFINE_ALU_INSTRUCTION_ARM(ADD, ARM_ADDITION_S(n, cpu->shifterOperand, cpu->gprs[rd]),
+@@ -746,6 +773,6 @@
+ 
+ DEFINE_INSTRUCTION_ARM(SWI, cpu->irqh.swi32(cpu, opcode & 0xFFFFFF))
+ 
+-const ARMInstruction _armTable[0x1000] = {
++__attribute__((section(".dram1.armdispatch"))) const ARMInstruction _armTable[0x1000] = {
+ 	DECLARE_ARM_EMITTER_BLOCK(_ARMInstruction)
+ };
+--- a/src/arm/isa-thumb.c
++++ b/src/arm/isa-thumb.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2014 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -56,7 +57,7 @@
+ 	currentCycles += cpu->memory.activeNonseqCycles16 - cpu->memory.activeSeqCycles16;
+ 
+ #define DEFINE_INSTRUCTION_THUMB(NAME, BODY) \
+-	static void _ThumbInstruction ## NAME (struct ARMCore* cpu, unsigned opcode) {  \
++	static void __attribute__((section(".iram1.thumb"))) _ThumbInstruction ## NAME (struct ARMCore* cpu, unsigned opcode) {  \
+ 		int currentCycles = THUMB_PREFETCH_CYCLES; \
+ 		BODY; \
+ 		cpu->cycles += currentCycles; \
+@@ -412,6 +413,6 @@
+ 
+ DEFINE_INSTRUCTION_THUMB(SWI, cpu->irqh.swi16(cpu, opcode & 0xFF))
+ 
+-const ThumbInstruction _thumbTable[0x400] = {
++__attribute__((section(".dram1.dispatch"))) const ThumbInstruction _thumbTable[0x400] = {
+ 	DECLARE_THUMB_EMITTER_BLOCK(_ThumbInstruction)
+ };
+--- a/src/core/timing.c
++++ b/src/core/timing.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2016 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -33,7 +34,7 @@
+ 	timing->root = NULL;
+ }
+ 
+-void mTimingSchedule(struct mTiming* timing, struct mTimingEvent* event, int32_t when) {
++void __attribute__((section(".iram1.mTimingSchedule"))) mTimingSchedule(struct mTiming* timing, struct mTimingEvent* event, int32_t when) {
+ 	int32_t nextEvent = when + *timing->relativeCycles;
+ 	event->when = nextEvent + timing->masterCycles;
+ 	if (nextEvent < *timing->nextEvent) {
+@@ -62,7 +63,7 @@
+ 	mTimingSchedule(timing, event, when - mTimingCurrentTime(timing));
+ }
+ 
+-void mTimingDeschedule(struct mTiming* timing, struct mTimingEvent* event) {
++void __attribute__((section(".iram1.mTimingDeschedule"))) mTimingDeschedule(struct mTiming* timing, struct mTimingEvent* event) {
+ 	if (timing->reroot) {
+ 		timing->root = timing->reroot;
+ 		timing->reroot = NULL;
+@@ -93,7 +94,7 @@
+ 	return false;
+ }
+ 
+-int32_t mTimingTick(struct mTiming* timing, int32_t cycles) {
++int32_t __attribute__((section(".iram1.mTimingTick"))) mTimingTick(struct mTiming* timing, int32_t cycles) {
+ 	timing->masterCycles += cycles;
+ 	uint32_t masterCycles = timing->masterCycles;
+ 	while (timing->root) {
+@@ -116,7 +117,7 @@
+ 	return *timing->nextEvent;
+ }
+ 
+-int32_t mTimingCurrentTime(const struct mTiming* timing) {
++int32_t __attribute__((section(".iram1.mTimingCurrentTime"))) mTimingCurrentTime(const struct mTiming* timing) {
+ 	return timing->masterCycles + *timing->relativeCycles;
+ }
+ 
+@@ -124,7 +125,7 @@
+ 	return timing->globalCycles + *timing->relativeCycles;
+ }
+ 
+-int32_t mTimingNextEvent(struct mTiming* timing) {
++int32_t __attribute__((section(".iram1.mTimingNextEvent"))) mTimingNextEvent(struct mTiming* timing) {
+ 	struct mTimingEvent* next = timing->root;
+ 	if (!next) {
+ 		return INT_MAX;
+@@ -132,6 +133,6 @@
+ 	return next->when - timing->masterCycles - *timing->relativeCycles;
+ }
+ 
+-int32_t mTimingUntil(const struct mTiming* timing, const struct mTimingEvent* event) {
++int32_t __attribute__((section(".iram1.mTimingUntil"))) mTimingUntil(const struct mTiming* timing, const struct mTimingEvent* event) {
+ 	return event->when - timing->masterCycles - *timing->relativeCycles;
+ }
+--- a/src/gb/audio.c
++++ b/src/gb/audio.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2016 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -6,6 +7,7 @@
+ #include <mgba/internal/gb/audio.h>
+ 
+ #include <mgba/core/blip_buf.h>
++extern int experiment;
+ #include <mgba/core/interface.h>
+ #include <mgba/core/sync.h>
+ #include <mgba/internal/gb/gb.h>
+@@ -23,7 +25,7 @@
+ 
+ const uint32_t DMG_SM83_FREQUENCY = 0x400000;
+ static const int CLOCKS_PER_BLIP_FRAME = 0x1000;
+-static const unsigned BLIP_BUFFER_SIZE = 0x4000;
++static const unsigned BLIP_BUFFER_SIZE = 0x0900;
+ static const int SAMPLE_INTERVAL = 32;
+ static const int FILTER = 65368;
+ const int GB_AUDIO_VOLUME_MAX = 0x100;
+@@ -58,11 +60,11 @@
+ void GBAudioInit(struct GBAudio* audio, size_t samples, uint8_t* nr52, enum GBAudioStyle style) {
+ 	audio->samples = samples;
+ 	audio->left = blip_new(BLIP_BUFFER_SIZE);
+-	audio->right = blip_new(BLIP_BUFFER_SIZE);
++	audio->right = experiment ? NULL : blip_new(BLIP_BUFFER_SIZE);
+ 	audio->clockRate = DMG_SM83_FREQUENCY;
+ 	// Guess too large; we hang producing extra samples if we guess too low
+ 	blip_set_rates(audio->left, DMG_SM83_FREQUENCY, 96000);
+-	blip_set_rates(audio->right, DMG_SM83_FREQUENCY, 96000);
++	if (audio->right) blip_set_rates(audio->right, DMG_SM83_FREQUENCY, 96000);
+ 	audio->forceDisableCh[0] = false;
+ 	audio->forceDisableCh[1] = false;
+ 	audio->forceDisableCh[2] = false;
+@@ -87,7 +89,7 @@
+ 
+ void GBAudioDeinit(struct GBAudio* audio) {
+ 	blip_delete(audio->left);
+-	blip_delete(audio->right);
++	if (audio->right) blip_delete(audio->right);
+ }
+ 
+ void GBAudioReset(struct GBAudio* audio) {
+@@ -146,7 +148,7 @@
+ 	mCoreSyncLockAudio(audio->p->sync);
+ 	audio->samples = samples;
+ 	blip_clear(audio->left);
+-	blip_clear(audio->right);
++	if (audio->right) blip_clear(audio->right);
+ 	audio->clock = 0;
+ 	mCoreSyncConsumeAudio(audio->p->sync);
+ }
+@@ -500,7 +502,7 @@
+ #endif
+ }
+ 
+-void GBAudioRun(struct GBAudio* audio, int32_t timestamp, int channels) {
++void __attribute__((section(".iram1.GBAudioRun"))) GBAudioRun(struct GBAudio* audio, int32_t timestamp, int channels) {
+ 	if (!audio->enable) {
+ 		return;
+ 	}
+@@ -724,7 +726,7 @@
+ 	}
+ }
+ 
+-void GBAudioSamplePSG(struct GBAudio* audio, int16_t* left, int16_t* right) {
++void __attribute__((section(".iram1.GBAudioSamplePSG"))) GBAudioSamplePSG(struct GBAudio* audio, int16_t* left, int16_t* right) {
+ 	int dcOffset = audio->style == GB_AUDIO_GBA ? 0 : -0x8;
+ 	int sampleLeft = dcOffset;
+ 	int sampleRight = dcOffset;
+@@ -734,7 +736,7 @@
+ 			sampleLeft += audio->ch1.sample;
+ 		}
+ 
+-		if (audio->ch1Right) {
++		if (experiment != 1 && audio->ch1Right) {
+ 			sampleRight += audio->ch1.sample;
+ 		}
+ 	}
+@@ -744,7 +746,7 @@
+ 			sampleLeft +=  audio->ch2.sample;
+ 		}
+ 
+-		if (audio->ch2Right) {
++		if (experiment != 1 && audio->ch2Right) {
+ 			sampleRight += audio->ch2.sample;
+ 		}
+ 	}
+@@ -754,7 +756,7 @@
+ 			sampleLeft += audio->ch3.sample;
+ 		}
+ 
+-		if (audio->ch3Right) {
++		if (experiment != 1 && audio->ch3Right) {
+ 			sampleRight += audio->ch3.sample;
+ 		}
+ 	}
+@@ -768,7 +770,7 @@
+ 			sampleLeft += sample;
+ 		}
+ 
+-		if (audio->ch4Right) {
++		if (experiment != 1 && audio->ch4Right) {
+ 			sampleRight += sample;
+ 		}
+ 	}
+@@ -819,13 +821,13 @@
+ 		int16_t sampleRight = audio->currentSamples[i].right;
+ 		if ((size_t) blip_samples_avail(audio->left) < audio->samples) {
+ 			blip_add_delta(audio->left, audio->clock, sampleLeft - audio->lastLeft);
+-			blip_add_delta(audio->right, audio->clock, sampleRight - audio->lastRight);
++			if (audio->right) blip_add_delta(audio->right, audio->clock, sampleRight - audio->lastRight);
+ 			audio->lastLeft = sampleLeft;
+ 			audio->lastRight = sampleRight;
+ 			audio->clock += SAMPLE_INTERVAL;
+ 			if (audio->clock >= CLOCKS_PER_BLIP_FRAME) {
+ 				blip_end_frame(audio->left, CLOCKS_PER_BLIP_FRAME);
+-				blip_end_frame(audio->right, CLOCKS_PER_BLIP_FRAME);
++				if (audio->right) blip_end_frame(audio->right, CLOCKS_PER_BLIP_FRAME);
+ 				audio->clock -= CLOCKS_PER_BLIP_FRAME;
+ 			}
+ 		}
+--- a/src/gba/audio.c
++++ b/src/gba/audio.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2016 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -7,6 +8,7 @@
+ 
+ #include <mgba/internal/arm/macros.h>
+ #include <mgba/core/blip_buf.h>
++extern int experiment;
+ #include <mgba/core/sync.h>
+ #include <mgba/internal/gba/dma.h>
+ #include <mgba/internal/gba/gba.h>
+@@ -48,7 +50,7 @@
+ 	audio->samples = samples;
+ 	// Guess too large; we hang producing extra samples if we guess too low
+ 	blip_set_rates(audio->psg.left, GBA_ARM7TDMI_FREQUENCY, 96000);
+-	blip_set_rates(audio->psg.right, GBA_ARM7TDMI_FREQUENCY, 96000);
++	if (audio->psg.right) blip_set_rates(audio->psg.right, GBA_ARM7TDMI_FREQUENCY, 96000);
+ 
+ 	audio->externalMixing = false;
+ 	audio->forceDisableChA = false;
+@@ -97,7 +99,7 @@
+ 	audio->psg.sampleInterval = audio->sampleInterval;
+ 
+ 	blip_clear(audio->psg.left);
+-	blip_clear(audio->psg.right);
++	if (audio->psg.right) blip_clear(audio->psg.right);
+ 	audio->clock = 0;
+ }
+ 
+@@ -112,7 +114,7 @@
+ 	mCoreSyncLockAudio(audio->p->sync);
+ 	audio->samples = samples;
+ 	blip_clear(audio->psg.left);
+-	blip_clear(audio->psg.right);
++	if (audio->psg.right) blip_clear(audio->psg.right);
+ 	audio->clock = 0;
+ 	mCoreSyncConsumeAudio(audio->p->sync);
+ }
+@@ -324,7 +326,7 @@
+ 	return channel->fifo[channel->fifoWrite];
+ }
+ 
+-void GBAAudioSampleFIFO(struct GBAAudio* audio, int fifoId, int32_t cycles) {
++void __attribute__((section(".iram1.GBAAudioSampleFIFO"))) GBAAudioSampleFIFO(struct GBAAudio* audio, int fifoId, int32_t cycles) {
+ 	struct GBAAudioFIFO* channel;
+ 	if (fifoId == 0) {
+ 		channel = &audio->chA;
+@@ -383,7 +385,7 @@
+ 	return ((sample - GBARegisterSOUNDBIASGetBias(audio->soundbias)) * audio->masterVolume * 3) >> 4;
+ }
+ 
+-void GBAAudioSample(struct GBAAudio* audio, int32_t timestamp) {
++void __attribute__((section(".iram1.GBAAudioSample"))) GBAAudioSample(struct GBAAudio* audio, int32_t timestamp) {
+ 	timestamp -= audio->lastSample;
+ 	timestamp -= audio->sampleIndex * audio->sampleInterval; // TODO: This can break if the interval changes between samples
+ 
+@@ -407,7 +409,7 @@
+ 					sampleLeft += (audio->chA.samples[sample] << 2) >> !audio->volumeChA;
+ 				}
+ 
+-				if (audio->chARight) {
++				if (experiment != 1 && audio->chARight) {
+ 					sampleRight += (audio->chA.samples[sample] << 2) >> !audio->volumeChA;
+ 				}
+ 			}
+@@ -417,16 +419,17 @@
+ 					sampleLeft += (audio->chB.samples[sample] << 2) >> !audio->volumeChB;
+ 				}
+ 
+-				if (audio->chBRight) {
++				if (experiment != 1 && audio->chBRight) {
+ 					sampleRight += (audio->chB.samples[sample] << 2) >> !audio->volumeChB;
+ 				}
+ 			}
+ 		}
+ 
+ 		sampleLeft = _applyBias(audio, sampleLeft);
+-		sampleRight = _applyBias(audio, sampleRight);
++		if (experiment != 1) sampleRight = _applyBias(audio, sampleRight);
++        if (experiment >= 2) sampleLeft = ((int32_t)sampleLeft + sampleRight) / 2;
+ 		audio->currentSamples[sample].left = sampleLeft;
+-		audio->currentSamples[sample].right = sampleRight;
++		if (!experiment) audio->currentSamples[sample].right = sampleRight;
+ 	}
+ 
+ 	audio->sampleIndex = sample;
+@@ -436,7 +439,7 @@
+ 	}
+ }
+ 
+-static void _sample(struct mTiming* timing, void* user, uint32_t cyclesLate) {
++static void __attribute__((section(".iram1._sample"))) _sample(struct mTiming* timing, void* user, uint32_t cyclesLate) {
+ 	struct GBAAudio* audio = user;
+ 	GBAAudioSample(audio, mTimingCurrentTime(&audio->p->timing) - cyclesLate);
+ 
+@@ -449,16 +452,19 @@
+ 	int i;
+ 	for (i = 0; i < samples; ++i) {
+ 		int16_t sampleLeft = audio->currentSamples[i].left;
+-		int16_t sampleRight = audio->currentSamples[i].right;
++		int16_t sampleRight = experiment ? sampleLeft : audio->currentSamples[i].right;
+ 		if ((size_t) blip_samples_avail(audio->psg.left) < audio->samples) {
+-			blip_add_delta(audio->psg.left, audio->clock, sampleLeft - audio->lastLeft);
+-			blip_add_delta(audio->psg.right, audio->clock, sampleRight - audio->lastRight);
++			int delta = sampleLeft - audio->lastLeft;
++            if (experiment == 3) {
++                if (delta) blip_add_delta_fast(audio->psg.left, audio->clock, delta);
++            } else if (experiment < 4 || delta) blip_add_delta(audio->psg.left, audio->clock, delta);
++			if (audio->psg.right) blip_add_delta(audio->psg.right, audio->clock, sampleRight - audio->lastRight);
+ 			audio->lastLeft = sampleLeft;
+ 			audio->lastRight = sampleRight;
+ 			audio->clock += audio->sampleInterval;
+ 			if (audio->clock >= CLOCKS_PER_FRAME) {
+ 				blip_end_frame(audio->psg.left, CLOCKS_PER_FRAME);
+-				blip_end_frame(audio->psg.right, CLOCKS_PER_FRAME);
++				if (audio->psg.right) blip_end_frame(audio->psg.right, CLOCKS_PER_FRAME);
+ 				audio->clock -= CLOCKS_PER_FRAME;
+ 			}
+ 		}
+--- a/src/gba/bios.c
++++ b/src/gba/bios.c
+@@ -1,3 +1,4 @@
++extern void rasterSync(void);
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -70,13 +71,13 @@
+ 		memset(gba->memory.iwram, 0, SIZE_WORKING_IRAM - 0x200);
+ 	}
+ 	if (registers & 0x04) {
+-		memset(gba->video.palette, 0, SIZE_PALETTE_RAM);
++		rasterSync(); memset(gba->video.palette, 0, SIZE_PALETTE_RAM);
+ 	}
+ 	if (registers & 0x08) {
+-		memset(gba->video.vram, 0, SIZE_VRAM);
++		rasterSync(); memset(gba->video.vram, 0, SIZE_VRAM);
+ 	}
+ 	if (registers & 0x10) {
+-		memset(gba->video.oam.raw, 0, SIZE_OAM);
++		rasterSync(); memset(gba->video.oam.raw, 0, SIZE_OAM);
+ 	}
+ 	if (registers & 0x20) {
+ 		cpu->memory.store16(cpu, BASE_IO | REG_SIOCNT, 0x0000, 0);
+@@ -178,7 +179,7 @@
+ 		cpu->memory.store16(cpu, BASE_IO | REG_IME, 0, 0);
+ 	}
+ 	if (registers & 0x9C) {
+-		gba->video.renderer->reset(gba->video.renderer);
++		rasterSync(); gba->video.renderer->reset(gba->video.renderer);
+ 		gba->video.renderer->writeVideoRegister(gba->video.renderer, REG_DISPCNT, gba->memory.io[REG_DISPCNT >> 1]);
+ 		int i;
+ 		for (i = REG_BG0CNT; i < REG_SOUND1CNT_LO; i += 2) {
+--- a/src/gba/dma.c
++++ b/src/gba/dma.c
+@@ -1,3 +1,6 @@
++#pragma GCC optimize ("O3")
++extern void rasterSync(void);
++extern unsigned core_path,dma_extra;
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -14,6 +17,7 @@
+ 
+ static void GBADMAService(struct GBA* gba, int number, struct GBADMA* info);
+ 
++extern bool szpCanFill(struct GBAVideoRenderer*);
+ static const int DMA_OFFSET[] = { 1, -1, 0, 1 };
+ 
+ void GBADMAInit(struct GBA* gba) {
+@@ -182,7 +186,7 @@
+ 	}
+ }
+ 
+-void _dmaEvent(struct mTiming* timing, void* context, uint32_t cyclesLate) {
++void __attribute__((section(".iram1._dmaEvent"))) _dmaEvent(struct mTiming* timing, void* context, uint32_t cyclesLate) {
+ 	UNUSED(timing);
+ 	UNUSED(cyclesLate);
+ 	struct GBA* gba = context;
+@@ -214,7 +218,7 @@
+ 	}
+ }
+ 
+-void GBADMAUpdate(struct GBA* gba) {
++void __attribute__((section(".iram1.GBADMAUpdate"))) GBADMAUpdate(struct GBA* gba) {
+ 	int i;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	uint32_t currentTime = mTimingCurrentTime(&gba->timing);
+@@ -240,7 +244,7 @@
+ 	}
+ }
+ 
+-void GBADMAService(struct GBA* gba, int number, struct GBADMA* info) {
++void __attribute__((section(".iram1.GBADMAService"))) GBADMAService(struct GBA* gba, int number, struct GBADMA* info) {
+ 	struct GBAMemory* memory = &gba->memory;
+ 	struct ARMCore* cpu = gba->cpu;
+ 	uint32_t width = 2 << GBADMARegisterGetWidth(info->reg);
+@@ -311,7 +315,102 @@
+ 	--wordsRemaining;
+ 	gba->performingDMA = 0;
+ 
+-	info->nextCount = wordsRemaining;
++	
++ // Coalesce only fixed-source 16-bit RAM fills to linear VRAM.
++ // First transfer still uses the stock path. Never cover a tie with any
++ // queued event, another DMA, a mirror, or the final transfer.
++ if (width==2 && wordsRemaining>2 && sourceOffset==0 && destOffset==2 &&
++     (sourceRegion==REGION_WORKING_IRAM || sourceRegion==REGION_WORKING_RAM) &&
++     dest>=BASE_VRAM && dest<BASE_VRAM+SIZE_VRAM && !(dest&1) &&
++     !gba->earlyExit && !gba->timing.reroot && gba->timing.root &&
++     !cpu->cycles && cpu->memory.store16==GBAStore16 &&
++     cpu->memory.load16==GBALoad16 && szpCanFill(gba->video.renderer)) {
++  int alone=1;
++  for(int j=0;j<4;j++){
++   struct GBADMA* other=&memory->dma[j];
++   if(j!=number && other->nextCount && GBADMARegisterIsEnable(other->reg))alone=0;
++  }
++  if(alone){
++   int step=2+memory->waitstatesSeq16[sourceRegion]+memory->waitstatesSeq16[REGION_VRAM];
++   int32_t span=gba->timing.root->when-info->when;
++   if(step>0 && span>0){
++    int extra=1+(span-1)/step;
++    if(extra>wordsRemaining-1)extra=wordsRemaining-1;
++    int room=(BASE_VRAM+SIZE_VRAM-dest)/2;
++    if(extra>room)extra=room;
++    if(extra>0){
++     gba->performingDMA=1|(number<<1);
++     rasterSync(); uint16_t* out=gba->video.vram+(dest-BASE_VRAM)/2;
++     uint16_t word=(uint16_t)memory->dmaTransferRegister;
++     bool dirty=false;
++     for(int k=0;k<extra;k++){
++      if(out[k]!=word){out[k]=word;dirty=true;}
++     }
++     if(dirty)gba->video.renderer->writeVRAM(gba->video.renderer,dest-BASE_VRAM);
++     dest+=2*extra;
++     gba->performingDMA=0;
++     wordsRemaining-=extra;
++     info->when+=extra*step;
++    }
++   }
++  }
++ }
++
++ // Additional forward transfers only. Keep normal read/write callbacks and bus order.
++ // Stop before another event or competing channel, and always leave the final word.
++ if ((core_path & 2) && wordsRemaining>2 && destOffset==(int)width &&
++     (sourceOffset==0 || sourceOffset==(int)width) &&
++     !(source&(width-1)) && !(dest&(width-1)) &&
++     !gba->earlyExit && !gba->timing.reroot && gba->timing.root && !cpu->cycles &&
++     cpu->memory.store16==GBAStore16 && cpu->memory.load16==GBALoad16 &&
++     cpu->memory.store32==GBAStore32 && cpu->memory.load32==GBALoad32 &&
++     szpCanFill(gba->video.renderer)) {
++   uint32_t send = sourceRegion==REGION_WORKING_IRAM ? BASE_WORKING_IRAM+SIZE_WORKING_IRAM :
++                   sourceRegion==REGION_WORKING_RAM ? BASE_WORKING_RAM+SIZE_WORKING_RAM : 0;
++   uint32_t dend = destRegion==REGION_VRAM ? BASE_VRAM+SIZE_VRAM :
++                   destRegion==REGION_PALETTE_RAM ? BASE_PALETTE_RAM+SIZE_PALETTE_RAM :
++                   destRegion==REGION_OAM ? BASE_OAM+SIZE_OAM :
++                   destRegion==REGION_WORKING_IRAM ? BASE_WORKING_IRAM+SIZE_WORKING_IRAM :
++                   destRegion==REGION_WORKING_RAM ? BASE_WORKING_RAM+SIZE_WORKING_RAM : 0;
++   if (source<send && dest<dend && (source>>24)==sourceRegion && (dest>>24)==destRegion) {
++    bool alone=true;
++    for(int j=0;j<4;j++) {
++     struct GBADMA* other=&memory->dma[j];
++     if(j!=number && other->nextCount && GBADMARegisterIsEnable(other->reg))alone=false;
++    }
++    const char *ws=width==4?memory->waitstatesSeq32:memory->waitstatesSeq16;
++    int step=2+ws[sourceRegion]+ws[destRegion];
++    int32_t span=gba->timing.root->when-info->when;
++    if(alone && step>0 && span>0){
++     unsigned n=1+(span-1)/step;
++     if(n>(unsigned)wordsRemaining-1)n=wordsRemaining-1;
++     if(n>(dend-dest)/width)n=(dend-dest)/width;
++     if(sourceOffset && n>(send-source)/width)n=(send-source)/width;
++     gba->performingDMA=1|(number<<1);
++     uint32_t *srcRam=sourceRegion==REGION_WORKING_IRAM?memory->iwram:memory->wram;
++     uint32_t srcBase=sourceRegion==REGION_WORKING_IRAM?BASE_WORKING_IRAM:BASE_WORKING_RAM;
++     for(unsigned i=0;i<n;i++){
++      if(width==4){
++       LOAD_32LE(memory->dmaTransferRegister,(source-srcBase),srcRam);
++       gba->bus=memory->dmaTransferRegister;
++       GBAStore32(cpu,dest,memory->dmaTransferRegister,NULL);
++      }else{
++       uint32_t x; LOAD_16LE(x,(source-srcBase),srcRam);
++       memory->dmaTransferRegister=x|(x<<16);
++       GBAStore16(cpu,dest,memory->dmaTransferRegister,NULL);
++       gba->bus=memory->dmaTransferRegister;
++      }
++      source+=sourceOffset;dest+=width;
++     }
++     gba->performingDMA=0;
++     info->when+=step*n;
++     wordsRemaining-=n;
++     dma_extra+=n;
++    }
++   }
++ }
++
++ info->nextCount = wordsRemaining;
+ 	info->nextSource = source;
+ 	info->nextDest = dest;
+ 
+--- a/src/gba/gba.c
++++ b/src/gba/gba.c
+@@ -290,7 +290,7 @@
+ 	}
+ }
+ 
+-static void GBAProcessEvents(struct ARMCore* cpu) {
++static void __attribute__((section(".iram1.GBAProcessEvents"))) GBAProcessEvents(struct ARMCore* cpu) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 
+ 	gba->bus = cpu->prefetch[1];
+--- a/src/gba/io.c
++++ b/src/gba/io.c
+@@ -1,3 +1,4 @@
++extern void rasterSync(void);
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -351,7 +352,7 @@
+ 
+ void GBAIOWrite(struct GBA* gba, uint32_t address, uint16_t value) {
+ 	if (address < REG_SOUND1CNT_LO && (address > REG_VCOUNT || address < REG_DISPSTAT)) {
+-		gba->memory.io[address >> 1] = gba->video.renderer->writeVideoRegister(gba->video.renderer, address, value);
++		extern uint16_t rasterWrite(struct GBAVideoRenderer*,uint32_t,uint16_t); gba->memory.io[address >> 1] = rasterWrite(gba->video.renderer, address, value);
+ 		return;
+ 	}
+ 
+--- a/src/gba/memory.c
++++ b/src/gba/memory.c
+@@ -1,3 +1,5 @@
++#pragma GCC optimize ("O3")
++extern void rasterSync(void);
+ /* Copyright (c) 2013-2016 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -231,7 +233,7 @@
+ 	}
+ }
+ 
+-static void GBASetActiveRegion(struct ARMCore* cpu, uint32_t address) {
++static void __attribute__((section(".iram1.GBASetActiveRegion"))) GBASetActiveRegion(struct ARMCore* cpu, uint32_t address) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 
+@@ -458,7 +460,7 @@
+ 	return value;
+ }
+ 
+-uint32_t GBALoad32(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
++uint32_t __attribute__((section(".iram1.GBALoad32"))) GBALoad32(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	uint32_t value = 0;
+@@ -517,7 +519,7 @@
+ 	return ROR(value, rotate);
+ }
+ 
+-uint32_t GBALoad16(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
++uint32_t __attribute__((section(".iram1.GBALoad16"))) GBALoad16(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	uint32_t value = 0;
+@@ -575,7 +577,9 @@
+ 	case REGION_CART2:
+ 		wait = memory->waitstatesNonseq16[address >> BASE_OFFSET];
+ 		if ((address & (SIZE_CART0 - 1)) < memory->romSize) {
+-			LOAD_16(value, address & (SIZE_CART0 - 2), memory->rom);
++			if ((address & 0x1fffffe) >= 0xc4 && (address & 0x1fffffe) <= 0xc8 && memory->hw.gpioBase) {
++                value = memory->hw.gpioBase[((address & 0x1fffffe) - 0xc4) >> 1];
++            } else { LOAD_16(value, address & (SIZE_CART0 - 2), memory->rom); }
+ 		} else if (memory->vfame.cartType) {
+ 			value = GBAVFameGetPatternValue(address, 16);
+ 		} else if ((address & (SIZE_CART0 - 1)) >= AGB_PRINT_BASE) {
+@@ -632,7 +636,7 @@
+ 	return ROR(value, rotate);
+ }
+ 
+-uint32_t GBALoad8(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
++uint32_t __attribute__((section(".iram1.GBALoad8"))) GBALoad8(struct ARMCore* cpu, uint32_t address, int* cycleCounter) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	uint32_t value = 0;
+@@ -754,7 +758,7 @@
+ #define STORE_PALETTE_RAM \
+ 	LOAD_32(oldValue, address & (SIZE_PALETTE_RAM - 4), gba->video.palette); \
+ 	if (oldValue != value) { \
+-		STORE_32(value, address & (SIZE_PALETTE_RAM - 4), gba->video.palette); \
++		rasterSync(); STORE_32(value, address & (SIZE_PALETTE_RAM - 4), gba->video.palette); \
+ 		gba->video.renderer->writePalette(gba->video.renderer, (address & (SIZE_PALETTE_RAM - 4)) + 2, value >> 16); \
+ 		gba->video.renderer->writePalette(gba->video.renderer, address & (SIZE_PALETTE_RAM - 4), value); \
+ 	} \
+@@ -767,7 +771,7 @@
+ 		} else { \
+ 			LOAD_32(oldValue, address & 0x00017FFC, gba->video.vram); \
+ 			if (oldValue != value) { \
+-				STORE_32(value, address & 0x00017FFC, gba->video.vram); \
++				rasterSync(); STORE_32(value, address & 0x00017FFC, gba->video.vram); \
+ 				gba->video.renderer->writeVRAM(gba->video.renderer, (address & 0x00017FFC) + 2); \
+ 				gba->video.renderer->writeVRAM(gba->video.renderer, (address & 0x00017FFC)); \
+ 			} \
+@@ -775,7 +779,7 @@
+ 	} else { \
+ 		LOAD_32(oldValue, address & 0x0001FFFC, gba->video.vram); \
+ 		if (oldValue != value) { \
+-			STORE_32(value, address & 0x0001FFFC, gba->video.vram); \
++			rasterSync(); STORE_32(value, address & 0x0001FFFC, gba->video.vram); \
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, (address & 0x0001FFFC) + 2); \
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, (address & 0x0001FFFC)); \
+ 		} \
+@@ -788,7 +792,7 @@
+ #define STORE_OAM \
+ 	LOAD_32(oldValue, address & (SIZE_OAM - 4), gba->video.oam.raw); \
+ 	if (oldValue != value) { \
+-		STORE_32(value, address & (SIZE_OAM - 4), gba->video.oam.raw); \
++		rasterSync(); STORE_32(value, address & (SIZE_OAM - 4), gba->video.oam.raw); \
+ 		gba->video.renderer->writeOAM(gba->video.renderer, (address & (SIZE_OAM - 4)) >> 1); \
+ 		gba->video.renderer->writeOAM(gba->video.renderer, ((address & (SIZE_OAM - 4)) >> 1) + 1); \
+ 	}
+@@ -814,7 +818,7 @@
+ #define STORE_BAD \
+ 	mLOG(GBA_MEM, GAME_ERROR, "Bad memory Store32: 0x%08X", address);
+ 
+-void GBAStore32(struct ARMCore* cpu, uint32_t address, int32_t value, int* cycleCounter) {
++void __attribute__((section(".iram1.GBAStore32"))) GBAStore32(struct ARMCore* cpu, uint32_t address, int32_t value, int* cycleCounter) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	int wait = 0;
+@@ -866,7 +870,7 @@
+ 	}
+ }
+ 
+-void GBAStore16(struct ARMCore* cpu, uint32_t address, int16_t value, int* cycleCounter) {
++void __attribute__((section(".iram1.GBAStore16"))) GBAStore16(struct ARMCore* cpu, uint32_t address, int16_t value, int* cycleCounter) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	int wait = 0;
+@@ -886,7 +890,7 @@
+ 	case REGION_PALETTE_RAM:
+ 		LOAD_16(oldValue, address & (SIZE_PALETTE_RAM - 2), gba->video.palette);
+ 		if (oldValue != value) {
+-			STORE_16(value, address & (SIZE_PALETTE_RAM - 2), gba->video.palette);
++			rasterSync(); STORE_16(value, address & (SIZE_PALETTE_RAM - 2), gba->video.palette);
+ 			gba->video.renderer->writePalette(gba->video.renderer, address & (SIZE_PALETTE_RAM - 2), value);
+ 		}
+ 		break;
+@@ -898,13 +902,13 @@
+ 			}
+ 			LOAD_16(oldValue, address & 0x00017FFE, gba->video.vram);
+ 			if (value != oldValue) {
+-				STORE_16(value, address & 0x00017FFE, gba->video.vram);
++				rasterSync(); STORE_16(value, address & 0x00017FFE, gba->video.vram);
+ 				gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x00017FFE);
+ 			}
+ 		} else {
+ 			LOAD_16(oldValue, address & 0x0001FFFE, gba->video.vram);
+ 			if (value != oldValue) {
+-				STORE_16(value, address & 0x0001FFFE, gba->video.vram);
++				rasterSync(); STORE_16(value, address & 0x0001FFFE, gba->video.vram);
+ 				gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x0001FFFE);
+ 			}
+ 		}
+@@ -915,7 +919,7 @@
+ 	case REGION_OAM:
+ 		LOAD_16(oldValue, address & (SIZE_OAM - 2), gba->video.oam.raw);
+ 		if (value != oldValue) {
+-			STORE_16(value, address & (SIZE_OAM - 2), gba->video.oam.raw);
++			rasterSync(); STORE_16(value, address & (SIZE_OAM - 2), gba->video.oam.raw);
+ 			gba->video.renderer->writeOAM(gba->video.renderer, (address & (SIZE_OAM - 2)) >> 1);
+ 		}
+ 		break;
+@@ -1008,7 +1012,7 @@
+ 	}
+ }
+ 
+-void GBAStore8(struct ARMCore* cpu, uint32_t address, int8_t value, int* cycleCounter) {
++void __attribute__((section(".iram1.GBAStore8"))) GBAStore8(struct ARMCore* cpu, uint32_t address, int8_t value, int* cycleCounter) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 	int wait = 0;
+@@ -1035,7 +1039,7 @@
+ 		}
+ 		oldValue = gba->video.renderer->vram[(address & 0x1FFFE) >> 1];
+ 		if (oldValue != (((uint8_t) value) | (value << 8))) {
+-			gba->video.renderer->vram[(address & 0x1FFFE) >> 1] = ((uint8_t) value) | (value << 8);
++			rasterSync(); gba->video.renderer->vram[(address & 0x1FFFE) >> 1] = ((uint8_t) value) | (value << 8);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x0001FFFE);
+ 		}
+ 		if (gba->video.shouldStall) {
+@@ -1225,26 +1229,26 @@
+ 		break;
+ 	case REGION_PALETTE_RAM:
+ 		LOAD_32(oldValue, address & (SIZE_PALETTE_RAM - 1), gba->video.palette);
+-		STORE_32(value, address & (SIZE_PALETTE_RAM - 4), gba->video.palette);
++		rasterSync(); STORE_32(value, address & (SIZE_PALETTE_RAM - 4), gba->video.palette);
+ 		gba->video.renderer->writePalette(gba->video.renderer, address & (SIZE_PALETTE_RAM - 4), value);
+ 		gba->video.renderer->writePalette(gba->video.renderer, (address & (SIZE_PALETTE_RAM - 4)) + 2, value >> 16);
+ 		break;
+ 	case REGION_VRAM:
+ 		if ((address & 0x0001FFFF) < SIZE_VRAM) {
+ 			LOAD_32(oldValue, address & 0x0001FFFC, gba->video.vram);
+-			STORE_32(value, address & 0x0001FFFC, gba->video.vram);
++			rasterSync(); STORE_32(value, address & 0x0001FFFC, gba->video.vram);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x0001FFFC);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, (address & 0x0001FFFC) | 2);
+ 		} else {
+ 			LOAD_32(oldValue, address & 0x00017FFC, gba->video.vram);
+-			STORE_32(value, address & 0x00017FFC, gba->video.vram);
++			rasterSync(); STORE_32(value, address & 0x00017FFC, gba->video.vram);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x00017FFC);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, (address & 0x00017FFC) | 2);
+ 		}
+ 		break;
+ 	case REGION_OAM:
+ 		LOAD_32(oldValue, address & (SIZE_OAM - 4), gba->video.oam.raw);
+-		STORE_32(value, address & (SIZE_OAM - 4), gba->video.oam.raw);
++		rasterSync(); STORE_32(value, address & (SIZE_OAM - 4), gba->video.oam.raw);
+ 		gba->video.renderer->writeOAM(gba->video.renderer, (address & (SIZE_OAM - 4)) >> 1);
+ 		gba->video.renderer->writeOAM(gba->video.renderer, ((address & (SIZE_OAM - 4)) + 2) >> 1);
+ 		break;
+@@ -1299,23 +1303,23 @@
+ 		break;
+ 	case REGION_PALETTE_RAM:
+ 		LOAD_16(oldValue, address & (SIZE_PALETTE_RAM - 2), gba->video.palette);
+-		STORE_16(value, address & (SIZE_PALETTE_RAM - 2), gba->video.palette);
++		rasterSync(); STORE_16(value, address & (SIZE_PALETTE_RAM - 2), gba->video.palette);
+ 		gba->video.renderer->writePalette(gba->video.renderer, address & (SIZE_PALETTE_RAM - 2), value);
+ 		break;
+ 	case REGION_VRAM:
+ 		if ((address & 0x0001FFFF) < SIZE_VRAM) {
+ 			LOAD_16(oldValue, address & 0x0001FFFE, gba->video.vram);
+-			STORE_16(value, address & 0x0001FFFE, gba->video.vram);
++			rasterSync(); STORE_16(value, address & 0x0001FFFE, gba->video.vram);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x0001FFFE);
+ 		} else {
+ 			LOAD_16(oldValue, address & 0x00017FFE, gba->video.vram);
+-			STORE_16(value, address & 0x00017FFE, gba->video.vram);
++			rasterSync(); STORE_16(value, address & 0x00017FFE, gba->video.vram);
+ 			gba->video.renderer->writeVRAM(gba->video.renderer, address & 0x00017FFE);
+ 		}
+ 		break;
+ 	case REGION_OAM:
+ 		LOAD_16(oldValue, address & (SIZE_OAM - 2), gba->video.oam.raw);
+-		STORE_16(value, address & (SIZE_OAM - 2), gba->video.oam.raw);
++		rasterSync(); STORE_16(value, address & (SIZE_OAM - 2), gba->video.oam.raw);
+ 		gba->video.renderer->writeOAM(gba->video.renderer, (address & (SIZE_OAM - 2)) >> 1);
+ 		break;
+ 	case REGION_CART0:
+@@ -1733,7 +1737,7 @@
+ 	}
+ }
+ 
+-int32_t GBAMemoryStall(struct ARMCore* cpu, int32_t wait) {
++int32_t __attribute__((section(".iram1.GBAMemoryStall"))) GBAMemoryStall(struct ARMCore* cpu, int32_t wait) {
+ 	struct GBA* gba = (struct GBA*) cpu->master;
+ 	struct GBAMemory* memory = &gba->memory;
+ 
+--- a/src/gba/renderers/software-mode0.c
++++ b/src/gba/renderers/software-mode0.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+--- a/src/gba/renderers/software-obj.c
++++ b/src/gba/renderers/software-obj.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -140,7 +141,7 @@
+ 		renderer->row[outX] |= FLAG_OBJWIN; \
+ 	}
+ 
+-int GBAVideoSoftwareRendererPreprocessSprite(struct GBAVideoSoftwareRenderer* renderer, struct GBAObj* sprite, int index, int y) {
++int __attribute__((section(".iram1.draw"))) GBAVideoSoftwareRendererPreprocessSprite(struct GBAVideoSoftwareRenderer* renderer, struct GBAObj* sprite, int index, int y) {
+ 	int width = GBAVideoObjSizes[GBAObjAttributesAGetShape(sprite->a) * 4 + GBAObjAttributesBGetSize(sprite->b)][0];
+ 	int height = GBAVideoObjSizes[GBAObjAttributesAGetShape(sprite->a) * 4 + GBAObjAttributesBGetSize(sprite->b)][1];
+ 	int start = renderer->start;
+@@ -365,7 +366,7 @@
+ 	return 1;
+ }
+ 
+-void GBAVideoSoftwareRendererPostprocessSprite(struct GBAVideoSoftwareRenderer* renderer, unsigned priority) {
++void __attribute__((section(".iram1.postsprite"))) GBAVideoSoftwareRendererPostprocessSprite(struct GBAVideoSoftwareRenderer* renderer, unsigned priority) {
+ 	int x;
+ 	uint32_t* pixel = &renderer->row[renderer->start];
+ 	uint32_t flags = FLAG_TARGET_2 * renderer->target2Obj;
+--- a/src/gba/renderers/video-software.c
++++ b/src/gba/renderers/video-software.c
+@@ -1,3 +1,4 @@
++#pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -505,7 +506,7 @@
+ #endif
+ }
+ 
+-static void GBAVideoSoftwareRendererDrawScanline(struct GBAVideoRenderer* renderer, int y) {
++static void __attribute__((section(".iram1.draw"))) GBAVideoSoftwareRendererDrawScanline(struct GBAVideoRenderer* renderer, int y) {
+ 	struct GBAVideoSoftwareRenderer* softwareRenderer = (struct GBAVideoSoftwareRenderer*) renderer;
+ 
+ 	if (y == GBA_VIDEO_VERTICAL_PIXELS - 1) {
+@@ -692,10 +693,18 @@
+ 	} else {
+ #ifdef COLOR_16_BIT
+ 		for (x = 0; x < GBA_VIDEO_HORIZONTAL_PIXELS; x += 4) {
++            const uint32_t *q=softwareRenderer->row+x;
++            if(!((uintptr_t)row & 3)){
++                typedef uint32_t alias32 __attribute__((may_alias));
++                alias32 *d=(alias32*)(row+x);
++                d[0]=(uint16_t)q[0]|(q[1]<<16);
++                d[1]=(uint16_t)q[2]|(q[3]<<16);
++            }else{
+ 			row[x] = softwareRenderer->row[x];
+ 			row[x + 1] = softwareRenderer->row[x + 1];
+ 			row[x + 2] = softwareRenderer->row[x + 2];
+ 			row[x + 3] = softwareRenderer->row[x + 3];
++            }
+ 		}
+ #else
+ 		memcpy(row, softwareRenderer->row, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(*row));
+@@ -1057,3 +1066,9 @@
+ 	background->objwinFlags = objwinFlags;
+ 	background->variant = background->target1 && GBAWindowControlIsBlendEnable(renderer->currentWindow.packed) && (renderer->blendEffect == BLEND_BRIGHTEN || renderer->blendEffect == BLEND_DARKEN);
+ }
++
++// With no cache this backend invalidates all scanlines and BG caches
++// regardless of address. One invalidation per event-bounded run suffices.
++bool szpCanFill(struct GBAVideoRenderer* r) {
++ return r && r->writeVRAM==GBAVideoSoftwareRendererWriteVRAM && !r->cache;
++}
+--- a/src/gba/timer.c
++++ b/src/gba/timer.c
+@@ -10,7 +10,7 @@
+ 
+ #define REG_TMCNT_LO(X) (REG_TM0CNT_LO + ((X) << 2))
+ 
+-static void GBATimerUpdate(struct GBA* gba, int timerId, uint32_t cyclesLate) {
++static void __attribute__((section(".iram1.GBATimerUpdate"))) GBATimerUpdate(struct GBA* gba, int timerId, uint32_t cyclesLate) {
+ 	struct GBATimer* timer = &gba->timers[timerId];
+ 	if (GBATimerFlagsIsCountUp(timer->flags)) {
+ 		gba->memory.io[REG_TMCNT_LO(timerId) >> 1] = timer->reload;
+--- a/src/gba/video.c
++++ b/src/gba/video.c
+@@ -1,3 +1,5 @@
++#pragma GCC optimize ("O3")
++extern void rasterSync(void);
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+  * This Source Code Form is subject to the terms of the Mozilla Public
+@@ -137,7 +139,7 @@
+ 	}
+ }
+ 
+-void _startHdraw(struct mTiming* timing, void* context, uint32_t cyclesLate) {
++void __attribute__((section(".iram1._startHdraw"))) _startHdraw(struct mTiming* timing, void* context, uint32_t cyclesLate) {
+ 	struct GBAVideo* video = context;
+ 	video->event.callback = _startHblank;
+ 	mTimingSchedule(timing, &video->event, VIDEO_HDRAW_LENGTH - cyclesLate);
+@@ -172,7 +174,7 @@
+ 	case GBA_VIDEO_VERTICAL_PIXELS:
+ 		video->p->memory.io[REG_DISPSTAT >> 1] = GBARegisterDISPSTATFillInVblank(dispstat);
+ 		if (video->frameskipCounter <= 0) {
+-			video->renderer->finishFrame(video->renderer);
++			rasterSync(); video->renderer->finishFrame(video->renderer);
+ 		}
+ 		GBADMARunVblank(video->p, -cyclesLate);
+ 		if (GBARegisterDISPSTATIsVblankIRQ(dispstat)) {
+@@ -193,7 +195,7 @@
+ 	}
+ }
+ 
+-void _startHblank(struct mTiming* timing, void* context, uint32_t cyclesLate) {
++void __attribute__((section(".iram1._startHblank"))) _startHblank(struct mTiming* timing, void* context, uint32_t cyclesLate) {
+ 	struct GBAVideo* video = context;
+ 	video->event.callback = _startHdraw;
+ 	mTimingSchedule(timing, &video->event, VIDEO_HBLANK_LENGTH - cyclesLate);
+@@ -202,7 +204,7 @@
+ 	GBARegisterDISPSTAT dispstat = video->p->memory.io[REG_DISPSTAT >> 1];
+ 	dispstat = GBARegisterDISPSTATFillInHblank(dispstat);
+ 	if (video->vcount < GBA_VIDEO_VERTICAL_PIXELS && video->frameskipCounter <= 0) {
+-		video->renderer->drawScanline(video->renderer, video->vcount);
++		extern void rasterLine(struct GBAVideoRenderer*,int); rasterLine(video->renderer, video->vcount);
+ 	}
+ 
+ 	if (video->vcount < GBA_VIDEO_VERTICAL_PIXELS) {
+--- a/src/third-party/blip_buf/blip_buf.c
++++ b/src/third-party/blip_buf/blip_buf.c
+@@ -180,7 +180,7 @@
+ 	return (needed - m->offset + m->factor - 1) / m->factor;
+ }
+ 
+-void blip_end_frame( blip_t* m, unsigned t )
++void __attribute__((section(".iram1.blip_end_frame"))) blip_end_frame( blip_t* m, unsigned t )
+ {
+ 	fixed_t off = t * m->factor + m->offset;
+ 	m->avail += off >> time_bits;
+@@ -190,7 +190,7 @@
+ 	assert( m->avail <= m->size );
+ }
+ 
+-int blip_samples_avail( const blip_t* m )
++int __attribute__((section(".iram1.blip_samples_avail"))) blip_samples_avail( const blip_t* m )
+ {
+ 	return m->avail;
+ }
+@@ -291,7 +291,7 @@
+ And by having pre_shift 32, a 32-bit platform can easily do the shift by
+ simply ignoring the low half. */
+ 
+-void blip_add_delta( blip_t* m, unsigned time, int delta )
++void __attribute__((section(".iram1.blip_add_delta"))) blip_add_delta( blip_t* m, unsigned time, int delta )
+ {
+ 	unsigned fixed = (unsigned) ((time * m->factor + m->offset) >> pre_shift);
+ 	buf_t* out = SAMPLES( m ) + m->avail + (fixed >> frac_bits);

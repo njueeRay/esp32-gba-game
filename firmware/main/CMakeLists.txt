@@ -1,0 +1,16 @@
+idf_component_register(SRCS "bench.c" PRIV_REQUIRES esp_driver_uart esp_driver_sdmmc fatfs sdmmc esp_codec_dev esp_driver_i2s esp_timer esp_partition spi_flash esp_driver_i2c esp_driver_spi esp_driver_gpio esp_driver_ledc esp_psram esp_lcd)
+set(LIBMGBA_ONLY ON)
+set(M_CORE_GBA ON)
+set(M_CORE_GB OFF)
+set(MINIMAL_CORE 2)
+set(mgba_source "${CMAKE_CURRENT_LIST_DIR}/../upstream")
+add_subdirectory("${mgba_source}" "${CMAKE_BINARY_DIR}/mgba" EXCLUDE_FROM_ALL)
+get_target_property(mgba_sources mgba SOURCES)
+list(FILTER mgba_sources EXCLUDE REGEX "/src/feature/(updater|video-logger)[.]c$")
+set_property(TARGET mgba PROPERTY SOURCES "${mgba_sources}")
+target_link_libraries(${COMPONENT_LIB} PRIVATE mgba)
+target_compile_definitions(mgba PUBLIC MINIMAL_CORE=2 DISABLE_THREADING COLOR_16_BIT COLOR_5_6_5)
+target_compile_options(mgba PRIVATE -O2 -ffunction-sections -fdata-sections)
+set_source_files_properties("${mgba_source}/src/util/convolve.c" TARGET_DIRECTORY mgba PROPERTIES COMPILE_OPTIONS "-O0")
+
+

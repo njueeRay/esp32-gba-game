@@ -3,3 +3,10 @@
 *.patch -text
 *.c -text
 *.h -text
+# Preserve source snapshots, including the original line endings.
+firmware/** -text
+firmware/*.md text eol=lf
+firmware/*.py text eol=lf
+*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
+firmware/main/** whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
+firmware/LICENSE.mGBA whitespace=-blank-at-eol

@@ -41,3 +41,11 @@ require(sum(float(r["seconds"]) for r in soak) >= 1800, "duration")
 require(sum(int(r["silent_blocks"]) for r in soak) == 315, "silent windows")
 require(all(int(r["missing"]) == 0 for r in soak), "missing")
 print(f"{len(tables)-1} historical tables, {len(index)} file digests, links and metrics OK")
+
+firmware = Path("firmware")
+for row in (firmware / "SHA256SUMS").read_text().splitlines():
+    digest, name = row.split("  ", 1)
+    require(hashlib.sha256((firmware / name).read_bytes()).hexdigest() == digest, name)
+require(hashlib.sha256((firmware / "main/bench.c").read_bytes()).hexdigest()
+        == index["fast/pitch/bench50.c"]["sha256"], "av50 source identity")
+print("av50 inputs OK")
