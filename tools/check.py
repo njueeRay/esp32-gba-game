@@ -281,3 +281,34 @@ for r in cross68:
     for suffix in (".log", ".bin", "-mic3.wav", "-tx.wav"):
         require(re.fullmatch("[0-9a-f]{64}", ident68[r["run"]+suffix]), r["run"])
 print("av68 cross-game: 7 independent MIC3 windows checked")
+
+
+def verify_costs(version, count):
+    captures = audit_runs(version, count)
+    folder = Path(f"data/av{version}")
+    recorded = {r["file"]: r["sha256"] for r in rows(folder/"identity.csv")}
+    pairs = rows(folder/f"pairs{version}.csv")
+    require(hashlib.sha256((folder/f"pairs{version}.csv").read_bytes()).hexdigest()
+            == recorded[f"pairs{version}.csv"], "paired cost evidence")
+    data = rows(folder/f"entry{version}cost.csv")
+    require(len(data) == 2*count and len({r["control"] for r in pairs}) == count//2, "coverage")
+    for name, record in captures.items():
+        group = [r for r in data if r["run"] == name]
+        require([int(r["end"]) for r in group] == [360, 480], name)
+        require(record["missing"] == record["plc_residual"] == "0", "shortage")
+        if name[3] in "13":
+            require(all(r["draw_n"] == r["skip_n"] == "60" for r in group), name)
+        if name[3] in "01":
+            other = name[:3]+str(int(name[3])+2)+name[4:]
+            part = [r for r in pairs if r["control"] == name and r["candidate"] == other]
+            require(sum(int(r["frames"]) for r in part) == 240, "paired frames")
+            def total(run):
+                return sum(int(r["draw_us"])+int(r["skip_us"]) for r in data if r["run"] == run)
+            require(total(name)-total(other) == sum(int(r["saved_us"]) for r in part), name)
+    return data, pairs
+
+
+timing70, pairs70 = verify_costs(70, 12)
+require(sum(int(r["saved_us"]) for r in pairs70 if r["control"].startswith("q701b")) == 198321, "fixed gain")
+require(max(int(r["wall_us"]) for r in timing70 if r["run"].startswith("q702b")) == 3367335, "dynamic tail")
+print("av70 checked: fixed gain, dynamic slow block and 12 independent captures")
