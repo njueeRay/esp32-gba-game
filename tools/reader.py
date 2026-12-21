@@ -101,7 +101,7 @@ def render(path, source, css, review=False):
         nav = '<a href="专项报告.html">返回总体报告</a><a href="专项报告.html#paper">证据边界</a>'
         intro = '<aside>历史原文　·　截至 av68　　下文保留当时的判断与预测。<br><a href="整体优化复盘.md">逐字 Markdown</a>　<a href="专项报告.html#s08">当前计划</a></aside>'
     else:
-        nav = '<a href="整体优化复盘.html">完整复盘</a><a href="#audio-index">版本 Index</a><a href="#demo50">ABC 试听</a><a href="#cost">帧耗时</a><a href="#soak68">长稳</a><a href="#paper">论文证据</a>'
+        nav = '<a href="整体优化复盘.html">完整复盘</a><a href="#audio-index">版本 Index</a><a href="#demo50">ABC 试听</a><a href="#tile71">av71</a><a href="#tile70">av70</a><a href="#cost">帧耗时</a><a href="#soak68">长稳</a><a href="#paper">论文证据</a>'
         intro = """<aside>《红宝石》首战　·　av68 动态绘制　·　同一快照循环，剔除首轮预热
 <div class="facts"><span><b>62.39%</b>平均模拟速度</span><span><b>61.12%</b>最慢 120 帧的原速比例</span>
 <span><b>13.04 Hz</b>每秒提交的新画面</span><span><b>0 点</b>长测数字输出缺样</span></div>
