@@ -17,7 +17,7 @@
 | 71 | av71 | 相邻纯色整行继续复用 | 首战仅省 0.0017 ms，不采用。复核 27 段 MIC3 | [实板对照](../experiments/av71/README.md) |
 | 72 | av72 | 等待归因、按键与 USB 中断 | 帧尾占 99.61%，首幅响应中位 109.98 ms | [实板对照](../experiments/av72/README.md) |
 | 73 | av73 | 帧尾与后续模拟重叠 | 动态回放省 1.429 ms，短窗首战同步 P95 增 6.31 ms | [实板对照](../experiments/av73/README.md) |
-| 74 | av74 | 只延后诊断明细，跨重载回采 | 连续短缺 1,001 → 0 点，同窗 P95 下降 13.09 ms | [实板对照](../experiments/av74/README.md) |
+| 74 | av74 | 只延后诊断明细，跨重载回采 | 同窗 P95 下降 13.09 ms，[15 分钟重测](soak74.md) 65.80% | [实板对照](../experiments/av74/README.md) |
 
 ## Mode 0 绘制、动态首战与跨游戏反馈
 

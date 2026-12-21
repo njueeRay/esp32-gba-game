@@ -408,3 +408,19 @@ for k, missing, draws in [("long740", 1001, 993), ("long742", 0, 999)]:
 restored = rows("data/av74/recovery74.csv")
 require(len(restored) == 10 and restored[-1]["frame"] == "1200", "restore")
 require(all(r["errors"] == r["gaps"] == r["cumulative_residual"] == "0" for r in restored), "restore audio")
+
+soak = rows("data/av74/soak/blocks.csv")
+broken = rows("data/av74/soak/interrupted.csv")
+require(len(broken) == 97 and broken[-1]["frame"] == "11640", "first attempt")
+require(len(soak) == 306 and [int(r["frame"]) for r in soak] == list(range(120, 36721, 120)), "soak length")
+require(sum(int(r["wall_us"]) for r in soak[6:]) == 916067234 and
+        sum(int(r["draws"]) for r in soak[6:]) == 16650, "post-warmup av74")
+require(int(soak[-1]["elapsed_us"]) >= 900000000, "host time")
+for r, old in zip(soak, rows("data/av68/soak/test68battle.csv")):
+    require(r["draws"] == r["fences"] and r["image"] == old["image"] and r["view"] == old["view"]
+            and r["pcm"] == old["pcm_crc"], "av74 checkpoints")
+    require(all(r[k] == "0" for k in ("missing", "repaired", "residual", "errors", "gaps")), "av74 audio")
+for r in rows("data/av74/soak/identity.csv"):
+    if r["file"].endswith(".csv"):
+        require(hashlib.sha256((Path("data/av74/soak")/r["file"]).read_bytes()).hexdigest() == r["sha256"], r)
+print("av74 independent soak: interrupted attempt retained, 306 complete blocks verified")
