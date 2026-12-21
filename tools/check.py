@@ -146,3 +146,27 @@ def battle_blocks(version):
 
 require(len(battle_blocks(63)) == 55, "interrupted run")
 print("av63–64 replay checks OK")
+
+def audit_runs(version, count):
+    proof_check(version, "1")
+    measurements = tile_runs(version)
+    require(len(measurements) == count, "MIC3 count")
+    evidence = {r["file"]: r["sha256"] for r in rows(f"data/av{version}/identity.csv")}
+    for name in measurements:
+        for ext in (".bin", ".log", "-mic3.wav", "-tx.wav"):
+            require(re.fullmatch("[0-9a-f]{64}", evidence[name+ext]), name)
+    for path in Path(f"data/av{version}").glob("entry*.csv"):
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == evidence[path.name], path)
+    return measurements
+
+
+measurements = audit_runs(65, 12)
+require(sum(int(r["missing"]) for r in measurements.values()) == 28, "raw shortage")
+require(not any(int(r["plc_residual"]) for r in measurements.values()), "residual")
+blocks = battle_blocks(65)
+require(len(blocks) == 558 and rows("data/av65/ledger65.csv")[:558] == blocks, "ledger")
+require(sum(int(r["us"]) for r in blocks[6:]) == 1824495594, "30 min")
+require(all(r["missing"] == r["repaired"] == r["residual"] == "0" for r in blocks), "output")
+for i in range(6, 558, 6):
+    require(sum(int(r["us"]) for r in blocks[i:i+6]) * 59.7275 * 0.6 < 720e6, "whole replay")
+print("av65 live and board records OK")
