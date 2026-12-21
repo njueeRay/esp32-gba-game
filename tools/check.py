@@ -170,3 +170,13 @@ require(all(r["missing"] == r["repaired"] == r["residual"] == "0" for r in block
 for i in range(6, 558, 6):
     require(sum(int(r["us"]) for r in blocks[i:i+6]) * 59.7275 * 0.6 < 720e6, "whole replay")
 print("av65 live and board records OK")
+
+audit_runs(66, 3)
+runs67 = audit_runs(67, 9)
+blocks67 = battle_blocks(67)
+require(len(blocks67) == 570 and rows("data/av67/ledger67.csv") == blocks67, "ledger 67")
+require(sum(int(r["us"]) for r in blocks67[6:]) == 1813650238, "warm duration")
+require(all(r["missing"] == r["repaired"] == r["residual"] == "0" for r in blocks67), "av67 output")
+require(all(int(r["us"]) * 59.7275 * 0.6 < 120e6 for r in blocks67[6:]), "av67 minimum")
+require([int(runs67[f"q672r{i}"]["missing"]) for i in range(1, 4)] == [48]*3, "av67 gap")
+print("av66–67 feedback and warm replay checks OK")

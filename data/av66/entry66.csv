@@ -1,0 +1,4 @@
+run,fps,pct,boot_missing,missing,maxgap_ms,plc_repaired,plc_residual,activity_pct,correlation,paired_frames,p50,p95,lcd95,ref,image4,pcm4
+q662b1,36.485,61.09,0,0,0.0,0,0,100.0,0.91698,155,93.44,110.21,94.32,q631b1,4,4
+q662r1,37.241,62.35,0,48,3.0,48,0,94.58,0.92055,209,89.61,106.36,91.3,q503r1,4,4
+q662c1,25.891,43.35,0,0,0.0,0,0,7.27,0.91934,6,103.69,109.5,124.43,c7p,4,4
