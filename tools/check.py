@@ -59,3 +59,10 @@ require(all(int(r["src_peak"]) and not int(r["missing"]) for r in main_run), "av
 require(all(main_run[-1][key] == warm[-1][key] for key in
             ("errors", "gaps", "repaired", "residual")), "av54 counters")
 print("av54 continuous audio OK")
+
+timings = rows("data/av56/profile56.csv")
+require(len(timings) == 10, "av56 windows")
+for row in timings:
+    if row["end"] == "480":
+        require(int(row["capacity_count"]) == 55 and int(row["finish_count"]) == 60, row)
+print("av56 timing windows OK")

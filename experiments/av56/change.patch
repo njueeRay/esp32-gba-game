@@ -1,0 +1,181 @@
+--- a/main/bench.c
++++ b/main/bench.c
+@@ -189,11 +189,13 @@
+   }
+  }
+ }
++unsigned fine[24]; static volatile unsigned audioPrep;
++static inline unsigned ac_rd(void){unsigned x;__asm__ volatile("rsr.ccount %0":"=a"(x)::"memory");return x;}
+ static void writer(void *arg){
+  int16_t buf[160];
+  int64_t last=0;
+  for(;;){
+-  int got=xStreamBufferReceive(queue,buf,sizeof(buf),0);
++  unsigned a0=ac_rd();int got=xStreamBufferReceive(queue,buf,sizeof(buf),0);
+   if(got)runzero=0;
+   runzero+=160-got/2;
+   if(runzero>longest)longest=runzero;
+@@ -209,6 +211,7 @@
+    txpos+=160;
+   }
+   for(int i=0;i<160;i++)iobuf[2*i]=iobuf[2*i+1]=(int32_t)buf[i]*65536;
++  audioPrep+=ac_rd()-a0;
+   if(i2s_channel_write(tx,iobuf,sizeof iobuf,&w,100)!=ESP_OK||w!=sizeof iobuf)errors++;
+   int64_t t=esp_timer_get_time();
+   if(last && t-last>25000)gaps++;
+@@ -412,7 +415,7 @@
+  return buf;
+ }
+ extern bool szpCanFill(struct GBAVideoRenderer*);
+-#include "raster46.h"
++#include "raster55.h"
+ static time_t fixture_time(struct mRTCSource *rtc){return 1704067200;}
+ static void fixture_sample(struct mRTCSource *rtc){}
+ static struct mRTCSource fixture={.sample=fixture_sample,.unixTime=fixture_time};
+@@ -422,6 +425,7 @@
+  core_path=policy;policy=3;printf("CORE %u\n",core_path);
+  printf("POLICY %u\n",policy);
+  int mode=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?modecode&31:31;
++ bool sustain=(mode==15); if(sustain)printf("SUSTAIN 1800\n");
+  bool verify=(mode==30);if(verify)mode=31;
+  bool economy=core_path==2; if(economy)core_path=3;
+  bool armed=mode>=16&&mode<=29;
+@@ -520,6 +524,7 @@
+   if(game==3)key=f==120?1:f<150||(f-150)%30?0:(16u<<(((f-150)/30)%4));
+   if(game==5)key=f%180==80?32:f%180==140?16:0;
+   if(game==6){static unsigned k[]={64,16,128,32};key=f%30==0?k[(f/30-1)%4]:0;}
++  if(sustain && f>1800)key=0;
+   c->setKeys(c,key);
+   // Optional throughput trial. Keep regular 3-frame spacing under sustained load.
+   static int cadence=2;
+@@ -599,6 +604,13 @@
+   frames[(f-1)%120]=esp_timer_get_time()-tick;
+   if(f%120==0){
+    int64_t us=esp_timer_get_time()-start;
++   if(!armed){
++    static unsigned lastPrep;
++    unsigned ap=audioPrep;
++    printf("FINE %d",f);
++    for(int slot=0;slot<21;slot++){printf(" %u",fine[slot]);fine[slot]=0;}
++    printf(" %u\n",ap-lastPrep);lastPrep=ap;
++   }
+    if(!armed)printf("RASTER %d %u %u %u %u %u\n",f,rows_done,drains,wait_cycles,max_pending,dma_extra);
+    rows_done=drains=wait_cycles=max_pending=dma_extra=0;
+    record_stats(armed,"HOLD %d %d %d\n",f,peak_hold,peak_frame);peak_hold=peak_frame=0;
+--- a/upstream/src/gba/renderers/video-software.c
++++ b/upstream/src/gba/renderers/video-software.c
+@@ -1,3 +1,5 @@
++extern unsigned fine[24];
++static inline unsigned fine_clock(void){unsigned x;__asm__ volatile("rsr.ccount %0":"=a"(x)::"memory");return x;}
+ #pragma GCC optimize ("O3")
+ /* Copyright (c) 2013-2015 Jeffrey Pfau
+  *
+@@ -548,7 +550,7 @@
+ 		return;
+ 	}
+ 
+-	CLEAN_SCANLINE(softwareRenderer, y);
++	fine[10]++; CLEAN_SCANLINE(softwareRenderer, y);
+ 
+ 	color_t* row = &softwareRenderer->outputBuffer[softwareRenderer->outputBufferStride * y];
+ 	if (GBARegisterDISPCNTIsForcedBlank(softwareRenderer->dispcnt)) {
+@@ -559,9 +561,9 @@
+ 		return;
+ 	}
+ 
+-	GBAVideoSoftwareRendererPreprocessBuffer(softwareRenderer, y);
++	unsigned t0=fine_clock(); GBAVideoSoftwareRendererPreprocessBuffer(softwareRenderer, y); fine[0]+=fine_clock()-t0;
+ 	softwareRenderer->spriteCyclesRemaining = GBARegisterDISPCNTIsHblankIntervalFree(softwareRenderer->dispcnt) ? OBJ_HBLANK_FREE_LENGTH : OBJ_LENGTH;
+-	int spriteLayers = GBAVideoSoftwareRendererPreprocessSpriteLayer(softwareRenderer, y);
++	unsigned t1=fine_clock(); int spriteLayers = GBAVideoSoftwareRendererPreprocessSpriteLayer(softwareRenderer, y); fine[1]+=fine_clock()-t1;
+ 
+ 	int w;
+ 	unsigned priority;
+@@ -606,48 +608,48 @@
+ 
+ 		for (priority = 0; priority < 4; ++priority) {
+ 			if (spriteLayers & (1 << priority)) {
+-				GBAVideoSoftwareRendererPostprocessSprite(softwareRenderer, priority);
++				unsigned t2=fine_clock(); GBAVideoSoftwareRendererPostprocessSprite(softwareRenderer, priority); fine[2]+=fine_clock()-t2;
+ 			}
+ 			if (TEST_LAYER_ENABLED(0) && GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt) < 2) {
+-				GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[0], y);
++				{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[0], y); fine[4]+=fine_clock()-t;}
+ 			}
+ 			if (TEST_LAYER_ENABLED(1) && GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt) < 2) {
+-				GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[1], y);
++				{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[1], y); fine[4]+=fine_clock()-t;}
+ 			}
+ 			if (TEST_LAYER_ENABLED(2)) {
+ 				switch (GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt)) {
+ 				case 0:
+-					GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[2], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[2], y); fine[4]+=fine_clock()-t;}
+ 					break;
+ 				case 1:
+ 				case 2:
+-					GBAVideoSoftwareRendererDrawBackgroundMode2(softwareRenderer, &softwareRenderer->bg[2], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode2(softwareRenderer, &softwareRenderer->bg[2], y); fine[6]+=fine_clock()-t;}
+ 					break;
+ 				case 3:
+-					GBAVideoSoftwareRendererDrawBackgroundMode3(softwareRenderer, &softwareRenderer->bg[2], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode3(softwareRenderer, &softwareRenderer->bg[2], y); fine[7]+=fine_clock()-t;}
+ 					break;
+ 				case 4:
+-					GBAVideoSoftwareRendererDrawBackgroundMode4(softwareRenderer, &softwareRenderer->bg[2], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode4(softwareRenderer, &softwareRenderer->bg[2], y); fine[8]+=fine_clock()-t;}
+ 					break;
+ 				case 5:
+-					GBAVideoSoftwareRendererDrawBackgroundMode5(softwareRenderer, &softwareRenderer->bg[2], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode5(softwareRenderer, &softwareRenderer->bg[2], y); fine[9]+=fine_clock()-t;}
+ 					break;
+ 				}
+ 			}
+ 			if (TEST_LAYER_ENABLED(3)) {
+ 				switch (GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt)) {
+ 				case 0:
+-					GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[3], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode0(softwareRenderer, &softwareRenderer->bg[3], y); fine[4]+=fine_clock()-t;}
+ 					break;
+ 				case 2:
+-					GBAVideoSoftwareRendererDrawBackgroundMode2(softwareRenderer, &softwareRenderer->bg[3], y);
++					{unsigned t=fine_clock(); GBAVideoSoftwareRendererDrawBackgroundMode2(softwareRenderer, &softwareRenderer->bg[3], y); fine[6]+=fine_clock()-t;}
+ 					break;
+ 				}
+ 			}
+ 		}
+ 	}
+ 
+-	GBAVideoSoftwareRendererPostprocessBuffer(softwareRenderer);
++	unsigned t3=fine_clock(); GBAVideoSoftwareRendererPostprocessBuffer(softwareRenderer); fine[3]+=fine_clock()-t3;
+ 
+ 	if (GBARegisterDISPCNTGetMode(softwareRenderer->dispcnt) != 0) {
+ 		if (softwareRenderer->bg[2].enabled == ENABLED_MAX) {
+@@ -678,7 +680,7 @@
+ 	}
+ 
+ 	int x;
+-	if (softwareRenderer->greenswap) {
++	unsigned pack=fine_clock(); if (softwareRenderer->greenswap) {
+ 		for (x = 0; x < GBA_VIDEO_HORIZONTAL_PIXELS; x += 4) {
+ 			row[x] = softwareRenderer->row[x] & (M_COLOR_RED | M_COLOR_BLUE);
+ 			row[x] |= softwareRenderer->row[x + 1] & M_COLOR_GREEN;
+@@ -710,6 +712,7 @@
+ 		memcpy(row, softwareRenderer->row, GBA_VIDEO_HORIZONTAL_PIXELS * sizeof(*row));
+ #endif
+ 	}
++ fine[11]+=fine_clock()-pack;
+ }
+ 
+ static void GBAVideoSoftwareRendererFinishFrame(struct GBAVideoRenderer* renderer) {
+--- a/upstream/src/gba/video.c
++++ b/upstream/src/gba/video.c
+@@ -174,7 +174,7 @@
+ 	case GBA_VIDEO_VERTICAL_PIXELS:
+ 		video->p->memory.io[REG_DISPSTAT >> 1] = GBARegisterDISPSTATFillInVblank(dispstat);
+ 		if (video->frameskipCounter <= 0) {
+-			rasterSync(); video->renderer->finishFrame(video->renderer);
++			extern void rasterFence(int); rasterFence(17); video->renderer->finishFrame(video->renderer);
+ 		}
+ 		GBADMARunVblank(video->p, -cyclesLate);
+ 		if (GBARegisterDISPSTATIsVblankIRQ(dispstat)) {
