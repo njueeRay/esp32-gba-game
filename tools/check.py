@@ -244,3 +244,40 @@ for i in (1, 2):
         return sum(int(c["draw_us"])+int(c["skip_us"]) for c in costs if c["run"] == name)
     require(sum(int(r["saved_us"]) for r in group) == cost_for(f"q690b{i}")-cost_for(f"q692b{i}"), "pair sum")
 print("5,280 frame timings and two matched battle windows checked")
+
+# Keep stopped and continuous trials separate, with a fresh 720-frame warmup.
+soak = Path("data/av68/soak")
+history68 = rows(soak / "interrupted68.csv")
+require(len(history68) == 309 and history68[-1]["frame"] == "37080", "interrupted trial")
+blocks68 = rows(soak / "test68battle.csv")
+timing68 = rows(soak / "timing.csv")
+loops68 = rows(soak / "test68battleloops.csv")
+require(len(blocks68) == len(timing68) == 570 and len(loops68) == 95, "independent run")
+for i, (r, t) in enumerate(zip(blocks68, timing68)):
+    require(int(r["frame"]) == (i+1)*120 and r["frame"] == t["frame"], "continuity")
+    require(r["view"] == battle_views[i % 6], "av68 phase")
+    require(min(int(r["peak"]), int(r["audible"])) > 0, "silent interval")
+    require(all(int(r[k]) == 0 for k in ("missing", "repaired", "residual", "errors", "gaps")), "av68 audio")
+    require(int(t["lines"]) == int(r["draws"]) * 160 and t["reserve_hits"] == "0", "scanlines")
+    if i >= 6:
+        require(int(r["us"]) * 59.7275 * .60 < 120e6, "av68 speed")
+for index, loop in enumerate(loops68):
+    group = blocks68[index*6:index*6+6]
+    require(sum(int(r["us"]) for r in group) == int(loop["us"]), "loop duration")
+require(sum(int(r["us"]) for r in blocks68[6:]) == 1816165349, "warm duration")
+require(sum(int(r["emitted"]) for r in blocks68[6:]) == 29138880, "audio points")
+require(sum(int(r["draws"]) for r in blocks68[6:]) == 23682, "LCD frames")
+ident68 = {r["file"]: r["sha256"] for r in rows(soak/"identity.csv")}
+require(ident68["av68.bin"] == raw_index["fast/pitch/av68.bin"], "av68 build")
+for path in soak.glob("*.csv"):
+    if path.name != "identity.csv":
+        require(hashlib.sha256(path.read_bytes()).hexdigest() == ident68[path.name], path)
+print("av68: 309 excluded blocks, 570 independent blocks, 1816.165349 seconds after warmup")
+cross68 = rows(soak/"entry68.csv")
+require({r["run"] for r in cross68} == {f"q682{g}1" for g in "bracugt"}, "cross-game coverage")
+require(len(cross68) == 7 and all(r["image4"] == r["pcm4"] == "4" and
+        r["missing"] == r["plc_residual"] == "0" for r in cross68), "independent captures")
+for r in cross68:
+    for suffix in (".log", ".bin", "-mic3.wav", "-tx.wav"):
+        require(re.fullmatch("[0-9a-f]{64}", ident68[r["run"]+suffix]), r["run"])
+print("av68 cross-game: 7 independent MIC3 windows checked")
