@@ -355,3 +355,17 @@ require(len(keys72) == 6 and median(int(r["changed_done_us"]) for r in keys72) =
 require(all(r["neutral_crc"] != r["changed_crc"] and int(r["to_set_us"]) <= int(r["to_draw_us"])
             <= int(r["changed_done_us"]) for r in keys72), "display response")
 print("av72 checked: two wait traces and six GPIO0 trials")
+
+timing73, pairs73 = verify_costs(73, 12)
+a73, b73 = (wait_rows(73, i) for i in (0, 2))
+for group, wall, draws, lost in [(a73, 57918557, 750, 20), (b73, 54832591, 993, 658)]:
+    require([sum(int(r[k]) for r in group) for k in ("wall_us", "draws", "missing")]
+            == [wall, draws, lost], "av73 timing")
+require(all(r["draws"] == r["fences"] for r in b73), "av73 fence coverage")
+full73 = rows("data/av73/waits73.csv")
+require(all(x[k] == y[k] for x, y in zip(full73[:24], full73[24:]) for k in ("image", "pcm")), "av73 CRC")
+for length, active in [(5, 23837), (20, 5962)]:
+    windows = [r for r in rows("data/av73/mic73.csv") if int(r["ms"]) == length]
+    require(len(windows) == 12 and sum(int(r["active"]) for r in windows) == active, "av73 active")
+    require(all(r["weak"] == r["rail_samples"] == "0" for r in windows), "av73 MIC3")
+print("av73 checked: 24 paired checkpoints, 12 MIC3 recordings and 993 frame fences after warmup")
