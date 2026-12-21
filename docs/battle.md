@@ -119,3 +119,5 @@ av65 每 24 帧根据近期计算耗时选择绘制 12、11 或 8 幅。av66 改
 **判断边界。** 标题对照支持短时补量可行，收益大小仍需复验。听感是否改善仍需盲听，不能从零残留推断音质无损。测试没有更换 DAC、存储或主控。若要求固定隔帧、所有战斗过六成和更高 LCD 更新同时成立，当前实测仍不足。下一步优先把输入到画面响应、更多战斗类型及不重载的地图推进纳入同一测量口径，再决定是否需要更高单核吞吐。硬件内存容量增加本身没有被证明会加快合成。
 
 [av62](../data/av62/entry62.csv) · [av63](../data/av63/entry63.csv) · [av64](../data/av64/entry64.csv) · [av65](../data/av65/entry65.csv) · [av66](../data/av66/entry66.csv) · [av67](../data/av67/entry67.csv) · [av68](../data/av68/entry68.csv) · [工程与 PR](https://github.com/njueeRay/esp32-gba-game/pulls?q=is%3Apr+is%3Amerged)。原始快照、截图、录音、制品及主机日志留存本机。
+
+[绘制帧与跳帧的核心耗时拆分](frame-cost.md)
