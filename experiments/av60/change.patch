@@ -1,0 +1,86 @@
+--- a/main/bench.c
++++ b/main/bench.c
+@@ -412,7 +412,7 @@
+  return buf;
+ }
+ extern bool szpCanFill(struct GBAVideoRenderer*);
+-#include "raster46.h"
++#include "raster59.h"
+ static time_t fixture_time(struct mRTCSource *rtc){return 1704067200;}
+ static void fixture_sample(struct mRTCSource *rtc){}
+ static struct mRTCSource fixture={.sample=fixture_sample,.unixTime=fixture_time};
+@@ -422,11 +422,18 @@
+  core_path=policy;policy=3;printf("CORE %u\n",core_path);
+  printf("POLICY %u\n",policy);
+  int mode=(esp_reset_reason()==ESP_RST_SW && (modecode>>16)==0xcade)?modecode&31:31;
++ bool sustain=(mode==15); if(sustain)printf("SUSTAIN 1800\n");
+  bool verify=(mode==30);if(verify)mode=31;
+  bool economy=core_path==2; if(economy)core_path=3;
+  bool armed=mode>=16&&mode<=29;
+  int game=armed?(mode>=24?(mode-24)/2:3+(mode-16)/2):-1;
+  if(game==4)game=-1;
++ bool apotris=mode==21;
++ if(apotris)game=1;
++ // Selector 1 is the fixed-cadence control, selector 3 adds polling backoff.
++ bool entry_guard=false; track_progress=core_path!=0; relax_wait=core_path==3 || core_path==2;
++ if(core_path==1)core_path=3;
++ printf("ENTRY %d\n",entry_guard);
+  if(armed)modecode=0;
+  setting=1;
+  algo=mode&1?3:0;
+@@ -443,12 +450,12 @@
+  spi_flash_mmap_handle_t map;
+  if(game==0)for(int i=0;i<4;i++)pages[i]=16+152+i;
+  int len=game<0?0x1000000:game==0?0x40000:0x400000;
+- if(game==1)len=2097152;
++ if(game==1)len=apotris?4194304:2097152;
+  if(game>0){
+   if(game>=3){
+    len=game==3?262144:1024;
+    rom=ramrom(len,game==3?0x1c4b5dcf:game==5?0xe3ef8bf8:0x97b11744);
+-  }else rom=game==1?ramrom(2097152,0x340e5818):ramrom(2343292,0x95ec96d8);
++  }else rom=game==1?ramrom(len,apotris?0x107f69e0:0x340e5818):ramrom(2343292,0x95ec96d8);
+  }else{
+   esp_err_t e=spi_flash_mmap_pages(pages,len/65536,SPI_FLASH_MMAP_DATA,&rom,&map);
+   if(e||!rom)return;
+@@ -515,11 +522,18 @@
+    if(f==418||f==540)key=16;
+    if(f>840){if(f%90==10)key=(f/360)%2?16:32; if(f%90==30)key=1;}
+   }
+-  if(game==1)key=f==360?8:(f==440||f==520)?1:0;
++  if(apotris){
++   key=0;
++   if((f>=60&&f<=180&&f%30==0)||(f>=340&&(f-340)%90==0))key=1;
++   if(f>=400&&(f-400)%90==0)key=64;
++   if((f>=360&&f<372)||(f>=540&&f<552))key=16;
++  }
++  else if(game==1)key=f==360?8:(f==440||f==520)?1:0;
+   if(game==2)key=f==60||f==180?8:f%60==30?1:f%60==45?64:f%60==0?16:0;
+   if(game==3)key=f==120?1:f<150||(f-150)%30?0:(16u<<(((f-150)/30)%4));
+   if(game==5)key=f%180==80?32:f%180==140?16:0;
+   if(game==6){static unsigned k[]={64,16,128,32};key=f%30==0?k[(f/30-1)%4]:0;}
++  if(sustain && f>1800)key=0;
+   c->setKeys(c,key);
+   // Optional throughput trial. Keep regular 3-frame spacing under sustained load.
+   static int cadence=2;
+@@ -584,7 +598,10 @@
+    if(recovering && mean_us<14500)recovering=false;
+    if(!recovering && !realtime && scene==1 && mean_us<16600 && queued>900)realtime=true;
+    if(reserve_frames)reserve_frames--;
+-   if(realtime && queued<128)reserve_frames=30;
++   // The scene detector covers 24 pairs of frames. Carry one extra
++   // 160-sample block across that history horizon on a mode change.
++   if(realtime && queued<128 && reserve_frames<30)reserve_frames=30;
++   if(entry_guard && realtime && !old)reserve_frames=48;
+    if(realtime && (scene!=1 || mean_us>18200 || queued==0))realtime=false;
+    if(!realtime)reserve_frames=0;
+    else if(reserve_frames)boosted++;
+@@ -599,6 +616,8 @@
+   frames[(f-1)%120]=esp_timer_get_time()-tick;
+   if(f%120==0){
+    int64_t us=esp_timer_get_time()-start;
++   if(!armed)printf("ROOM %d %u %u %u\n",f,checks58,reused58,full58);
++   checks58=reused58=full58=0;
+    if(!armed)printf("RASTER %d %u %u %u %u %u\n",f,rows_done,drains,wait_cycles,max_pending,dma_extra);
+    rows_done=drains=wait_cycles=max_pending=dma_extra=0;
+    record_stats(armed,"HOLD %d %d %d\n",f,peak_hold,peak_frame);peak_hold=peak_frame=0;
