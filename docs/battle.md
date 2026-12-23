@@ -24,6 +24,7 @@
 | 78 | av78 | 导航修复、连续地图与第二场战斗 | 地图 49.20 ms，刺尾虫战 38.79 ms 但缺 279 点 | [实板对照](../experiments/av78/README.md) |
 | 79 | av79 | 按负载与绘制状态保护音频 | 7/8 段 P95 低于 50 ms，6/8 同时零短缺 | [实板对照](../experiments/av79/README.md) |
 | 80 | av80 | 轻载消积压、转场短时保护 | 2048 同帧 P95 85.14 → 34.91 ms，µCity 窗口缺 463 → 0 点但仍 74.52 ms，1 MiB 加载失败 | [实板对照](../experiments/av80/README.md) |
+| 81 | av81 | 修复 1 MiB 镜像加载，增加四款试点 | Rhino Express 序章 100.05%，Minicraft 地图窗口缺 242 点，Bloxorz 教程 P95 241.94 ms | [实板对照](../experiments/av81/README.md) |
 
 ## Mode 0 绘制、动态首战与跨游戏反馈
 
