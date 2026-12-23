@@ -504,3 +504,11 @@ for version in range(75, 80):
 recovered = rows("data/av79/recovery79.csv")
 require(len(recovered) == 10 and all(r["missing"] == r["cumulative_residual"] == "0" for r in recovered), "restore")
 print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without shortages")
+
+
+from transfer import build as paired_table
+for group in ("av80/pilot", "av80"):
+    directory = Path("data") / group
+    require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
+require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
+print("av80 verified, six-game pilot and five matched retests")
