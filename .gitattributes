@@ -14,3 +14,4 @@ firmware/LICENSE.mGBA whitespace=-blank-at-eol
 # Verbatim third-party license texts.
 firmware/LICENSE.blip_buf whitespace=-blank-at-eol,-blank-at-eof
 firmware/LICENSE.inih whitespace=-blank-at-eol,-blank-at-eof
+LICENSES/*.txt -text whitespace=-blank-at-eol,-blank-at-eof
