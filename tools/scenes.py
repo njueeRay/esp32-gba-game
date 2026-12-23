@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from transfer import read
 
-TARGET = {"b":60, "m":60, "r":60, "s":60, "t":60, "d":60, "u":60, "v":60,
+TARGET = {"b":60, "m":60, "w":60, "r":60, "s":60, "t":60, "d":60, "u":60, "v":60,
           "l":60, "k":60, "c":80, "h":80, "g":80, "j":80, "a":80, "x":80,
           "i":80, "n":80, "f":90, "y":90, "z":80, "p":90}
 
@@ -21,7 +21,7 @@ def build(folder):
         scene = name[4]
         p = paired[name]
         sections = [b for b in blocks if b["run"] == name]
-        if sorted(int(b["end"]) for b in sections) != ([720,840] if scene == "h" else [360,480]):
+        if sorted(int(b["end"]) for b in sections) != ([720,840] if scene in ("h", "w") else [360,480]):
             raise ValueError(name)
         durations = [int(b["wall_us"]) for b in sections]
         rate = 240e8/59.7275/sum(durations)
