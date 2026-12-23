@@ -39,6 +39,7 @@
 | 93 | av93 | 增加 1 KiB 精灵属性副本，隔离显存等待 | 射击教学提升 8.01 个百分点，地图提升 1.99，Apotris 无收益 | [实板对照](../experiments/av93/README.md) |
 | 94 | av94 | 隔离 CPU 显存与内部绘制显存 | Apotris a 升至 78.69%，队列满与录音缺样增加，保留反例 | [实板对照](../experiments/av94/README.md) |
 | 95 | av95 | 扩展双核指令队列，检查等待是否转移 | Apotris a 核内等待少 3.95 ms，端到端只省 0.19 ms。启动仍缺 607 点 | [实板对照](../experiments/av95/README.md) |
+| 96 | av96 | 将单缓冲占用权交给绘制核按序获取 | Apotris 两路 96.53% 和 95.00%，最慢 93.67%。Bloxorz 同受益，地图近乎不变，启动仍有缺样 | [实板对照](../experiments/av96/README.md) |
 
 ## Mode 0 绘制、动态首战与跨游戏反馈
 
