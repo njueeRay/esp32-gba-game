@@ -507,7 +507,7 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
@@ -519,10 +519,11 @@ require(len(rows("data/av85/blocks.csv")) == 2 * len(rows("data/av85/metrics.csv
 require(len(rows("data/av86/blocks.csv")) == 2 * len(rows("data/av86/metrics.csv")), "av86 timing")
 require(len(rows("data/av87/blocks.csv")) == 2 * len(rows("data/av87/metrics.csv")), "av87 timing")
 require(len(rows("data/av88/blocks.csv")) == 2 * len(rows("data/av88/metrics.csv")), "av88 timing")
-print("av80–88 paired transfer records verified")
+require(len(rows("data/av89/blocks.csv")) == 2 * len(rows("data/av89/metrics.csv")), "av89 timing")
+print("av80–89 paired transfer records verified")
 
 from scenes import build as scene_table
-for v in range(82, 89):
+for v in range(82, 90):
     folder = Path(f"data/av{v}")
     require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
 p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
@@ -561,7 +562,7 @@ require(all(int(r[k]) == 0 for r in back for k in
             ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "rollback counters")
 print("av86 frozen trials and av68 recovery verified")
 from onset import build as phase_table
-for version, count, lost in [(87, 16, [650, 483]), (88, 20, [682, 352])]:
+for version, count, lost in [(87, 16, [650, 483]), (88, 20, [682, 352]), (89, 16, [32, 2])]:
     d = Path(f"data/av{version}")
     require(phase_table(d) == (d / "phases.csv").read_text(encoding="utf8"), "phase metrics")
     captures = rows(d / "metrics.csv")
