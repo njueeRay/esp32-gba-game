@@ -45,7 +45,10 @@ def measure(root, name):
     epoch = np.median(rx-np.arange(1, 1201)*10000)
     start = 601 if name[4] == "h" else 241
     events = {}
-    for f in range(start+9, 1000):
+    # Early captures start after the audio writer has primed. Keep the
+    # standard speed blocks so a change in the mic window does not move them.
+    first = 8 if name[:3] in ("q87", "q88") else start
+    for f in range(first+9, 1000):
         if not m[f] or abs(corr) < .5:
             continue
         src = m[1000+f]
