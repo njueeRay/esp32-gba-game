@@ -507,17 +507,18 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82", "av83"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
 require(len(rows("data/av81/blocks.csv")) == 20, "av81 timing")
 require(len(rows("data/av82/blocks.csv")) == 2 * len(rows("data/av82/metrics.csv")), "av82 timing")
 require(len(rows("data/av83/blocks.csv")) == 2 * len(rows("data/av83/metrics.csv")), "av83 timing")
-print("av80–83 paired transfer records verified")
+require(len(rows("data/av84/blocks.csv")) == 2 * len(rows("data/av84/metrics.csv")), "av84 timing")
+print("av80–84 paired transfer records verified")
 
 from scenes import build as scene_table
-for v in (82, 83):
+for v in range(82, 85):
     folder = Path(f"data/av{v}")
     require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
 p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
