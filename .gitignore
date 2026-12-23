@@ -26,3 +26,14 @@ tmp/
 *.7z
 *.elf
 *.map
+
+# Device traces, local signing material and raw cartridge images
+*.rgb565
+*.hex
+*.rom
+*.gb
+*.gbc
+*.key
+*.pem
+*.p12
+*.pfx

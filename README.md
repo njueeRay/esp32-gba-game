@@ -1,10 +1,41 @@
 # ESP32-S3 上的 mGBA 实验
 
-[游戏负载与扩展优先级](docs/game-workloads.md) · [整体优化复盘](docs/review.md) · [论文证据与局限](docs/paper.md) · [实板数据](docs/battle.md)
+在立创实战派 ESP32-S3 上，能否同时推进游戏、绘制画面并保持音乐连续？这里提供实验固件源码、独立补丁和可复算的测量记录。**当前为私有研究仓库，尚未发布可直接刷写的游戏机固件。** 不含游戏镜像、存档或原始录音。
 
-在立创实战派上，能否让《红宝石》按原速的 60% 推进，同时保持音乐连续？本仓库保存可复核的数据、改动理由和失效案例。所有数字都限定在具体设备、游戏脚本与采样窗口内。
+## 第一次复算，无需开发板
 
-## 先读结果
+在仓库根目录使用 Python 3.10 或更高版本。此例只用标准库，无需联网。Windows 也可将 `python` 换成 `py -3.10`。
+
+```sh
+python tools/first_result.py
+```
+
+预期输出
+
+```text
+av99 mode 2 | joint 15/15 | missing 0 | over 50 ms 133/3822 | worst last P95 60.669 ms
+av99 mode 3 | joint 15/15 | missing 0 | over 50 ms 84/3822 | worst last P95 51.859 ms
+```
+
+[av99](experiments/av99/README.md) 在同一固件中比较两种声音处理策略。两档都提前保护可预告的存档重载，3 档还限制慢帧后的额外重复音频。四款游戏、七种场景，每档 15 段，每段 12 秒。两档均无原始缺样。3,822 个共同有声帧中，音画偏差超过 50 ms 的帧从 133 降至 84。**按末次重复播放计算，最差一轮的 P95 仍为 51.859 ms。** 联合通过只适用于指定窗口和验收口径。
+
+[复算脚本](tools/first_result.py) 从[事件表](data/av99/events.csv)等记录重建[配对](data/av99/paired.csv)、[长尾](data/av99/tails.csv)和[场景](data/av99/scenes.csv)结果。它无法从原始声音重新估计回采延迟。遇到校验差异，先检查是否使用同一提交的完整数据，再按[贡献指南](CONTRIBUTING.md)报告。全量检查运行 `python tools/check.py`。
+
+## 选择版本
+
+| 想做什么 | 从这里开始 | 适用边界 |
+|---|---|---|
+| 看硬件与构建输入 | [av50 基线](firmware/README.md) | 依赖特定数据分区，空白板不能仅刷应用 |
+| 研究稳定性 | [av68 回退验证](docs/soak68.md) | 历史长稳不能替代新版本实测 |
+| 研究双核调度与音频 | [av96](experiments/av96/README.md) · [av98](experiments/av98/README.md) · [av99](experiments/av99/README.md) | 各版独立应用到指定基线，不能按编号连续叠加 |
+| 查其他游戏 | [负载与优先级](docs/game-workloads.md) · [版本索引](docs/battle.md) | 菜单、教学、脚本实玩与通关分开判断 |
+
+[整体复盘](docs/review.md) · [证据与局限](docs/paper.md) · [数据口径](data/README.md) · [授权与公开准备](docs/publication.md) · [贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md)
+
+<details>
+<summary>历次实验、失败案例与原始数据入口</summary>
+
+### 实验沿革
 
 [av98 重载分解](experiments/av98/README.md)将可预告重载三轮缺样从 17 点降到 0。[av99 跨游戏复核](experiments/av99/README.md) 两档均通过 15/15 组，超过 50 ms 的共同有声帧从 133 降至 84。末次播放 P95 上界仍有 51.86 ms，保留实玩候选，实板已恢复 av68。
 
@@ -41,6 +72,8 @@
 [av58 队列回收与六款游戏试验](experiments/av58/README.md)中，红宝石无回采的单次读数达到 60.04%，开启回采却只有 59.84%。Apotris 该轮操作序列不匹配，单独标注。
 
 [av60 修正后的 Apotris](experiments/av60/README.md)通过相同输入的八个画面与源音频检查点。比较结果应取 43.74 FPS，误用脚本的 49.55 FPS 只用于复盘。
+
+</details>
 
 ## 分支与交付约定
 

@@ -15,7 +15,9 @@ def require(test, message):
         raise ValueError(message)
 
 
-for doc in [Path("README.md"), *Path("docs").glob("*.md"), Path("data/README.md")]:
+for doc in [Path("README.md"), Path("CONTRIBUTING.md"), Path("SECURITY.md"),
+            *Path("docs").glob("*.md"), Path("data/README.md"), Path("firmware/README.md"),
+            *Path("experiments").glob("*/README.md")]:
     for link in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8-sig")):
         if not link.startswith(("https://", "#")):
             require((doc.parent / link.split("#")[0]).is_file(), link)
@@ -681,3 +683,10 @@ require([int(r["end"]) for r in back] == list(range(120, 1201, 120)), "av99 reco
 require(all(int(r[k]) == 0 for r in back for k in
             ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "av99 rollback")
 print("av98-99 restore, tail and rollback verified")
+
+
+from first_result import summarize
+
+example = summarize(Path("data/av99"))
+require("\n".join(example) in Path("README.md").read_text(encoding="utf8"), "README example")
+print("README av99 example verified")
