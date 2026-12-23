@@ -507,7 +507,7 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89", "av90"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89", "av90", "av91"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
@@ -521,10 +521,11 @@ require(len(rows("data/av87/blocks.csv")) == 2 * len(rows("data/av87/metrics.csv
 require(len(rows("data/av88/blocks.csv")) == 2 * len(rows("data/av88/metrics.csv")), "av88 timing")
 require(len(rows("data/av89/blocks.csv")) == 2 * len(rows("data/av89/metrics.csv")), "av89 timing")
 require(len(rows("data/av90/blocks.csv")) == 2 * len(rows("data/av90/metrics.csv")), "av90 timing")
-print("av80–90 paired transfer records verified")
+require(len(rows("data/av91/blocks.csv")) == 2 * len(rows("data/av91/metrics.csv")), "av91 timing")
+print("av80–91 paired transfer records verified")
 
 from scenes import build as scene_table
-for v in range(82, 91):
+for v in range(82, 92):
     folder = Path(f"data/av{v}")
     require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
 p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
@@ -563,7 +564,7 @@ require(all(int(r[k]) == 0 for r in back for k in
             ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "rollback counters")
 print("av86 frozen trials and av68 recovery verified")
 from onset import build as phase_table
-for version, count, lost in [(87, 16, [650, 483]), (88, 20, [682, 352]), (89, 16, [32, 2]), (90, 28, [650, 348])]:
+for version, count, lost in [(87, 16, [650, 483]), (88, 20, [682, 352]), (89, 16, [32, 2]), (90, 28, [650, 348]), (91, 24, [673, 295])]:
     d = Path(f"data/av{version}")
     require(phase_table(d) == (d / "phases.csv").read_text(encoding="utf8"), "phase metrics")
     captures = rows(d / "metrics.csv")
@@ -574,3 +575,19 @@ for version, count, lost in [(87, 16, [650, 483]), (88, 20, [682, 352]), (89, 16
     require(all(r["run"] in {m["run"] for m in captures} and int(r["cycles"]) >= 0
                 for r in rows(d / "barriers.csv")), "render barriers")
     print("phase verification", version, count, lost)
+
+require(sum(sum(int(row["same_state"]) for row in rows(f"data/av{v}/paired.csv")
+                if row["run"][3] == "3") for v in range(87, 92)) == 235, "paired checks")
+for mode, over, passed in [("2", 94, 6), ("3", 143, 7)]:
+    paired = [r for r in rows("data/av91/paired.csv") if r["run"][3] == mode]
+    require(sum(int(r["paired_frames"]) for r in paired) == 2540, "common frames")
+    require(sum(int(r["over50"]) for r in paired) == over, "onset tail")
+    group = [r for r in rows("data/av91/scenes.csv") if r["mode"] == mode]
+    require(sum(int(r["joint_pass"]) for r in group) == passed, "joint checks")
+    require({r["scene"]: int(r["windows"]) for r in group} ==
+            dict(w=3, k=2, m=2, i=1, b=1, u=1, a=1, r=1), "scene coverage")
+back = rows("data/av91/recovery.csv")
+require([int(r["end"]) for r in back] == list(range(120, 1201, 120)), "av91 recovery")
+require(all(int(r[k]) == 0 for r in back for k in
+            ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "av91 rollback")
+print("av87-91 onset, tail and recovery checks passed")
