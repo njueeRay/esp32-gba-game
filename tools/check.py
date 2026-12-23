@@ -507,7 +507,7 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
@@ -516,10 +516,11 @@ require(len(rows("data/av82/blocks.csv")) == 2 * len(rows("data/av82/metrics.csv
 require(len(rows("data/av83/blocks.csv")) == 2 * len(rows("data/av83/metrics.csv")), "av83 timing")
 require(len(rows("data/av84/blocks.csv")) == 2 * len(rows("data/av84/metrics.csv")), "av84 timing")
 require(len(rows("data/av85/blocks.csv")) == 2 * len(rows("data/av85/metrics.csv")), "av85 timing")
-print("av80–85 paired transfer records verified")
+require(len(rows("data/av86/blocks.csv")) == 2 * len(rows("data/av86/metrics.csv")), "av86 timing")
+print("av80–86 paired transfer records verified")
 
 from scenes import build as scene_table
-for v in range(82, 86):
+for v in range(82, 87):
     folder = Path(f"data/av{v}")
     require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
 p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
@@ -529,3 +530,31 @@ for level, totals in [("2", [36, 8, 2, 2795, 3778]), ("3", [36, 22, 16, 0, 4884]
     require([sum(int(r[k]) for r in group) for k in
              ("windows", "audio_pass", "joint_pass", "missing", "warm_repaired")] == totals, "P0 totals")
 print("P0 verified, 72 windows across 12 scripts")
+
+# Compare corresponding blocks after one and two 720-frame laps separately.
+for scene, count, short, mismatch in [("battle", 300, 7, []), ("map", 288, 0, [840])]:
+    raw = rows(f"data/av86/86{scene}.csv")
+    require([int(r["frame"]) for r in raw] == list(range(120, (count+7)*120, 120)), scene)
+    sample = raw[6:]
+    wall = [int(r["wall_us"]) for r in sample]
+    require(sum(wall) >= 900000000 and 120e8 / 59.7275 / max(wall) >= 60, scene)
+    require(all(int(r[k]) == 0 for r in raw for k in ("errors", "gaps", "residual_total")), scene)
+    require(sum(int(r["missing"]) for r in sample) == short ==
+            int(raw[-1]["repaired_total"]) - int(raw[5]["repaired_total"]), scene)
+    require(all(a["image"] == b["image"] for a, b in zip(sample, sample[6:])), scene)
+    delta = [int(a["frame"]) for a, b in zip(sample, sample[12:]) if a["pcm"] != b["pcm"]]
+    require(delta == mismatch, (scene, delta))
+    print(scene, len(sample), sum(wall)/1e6, "seconds, two-lap PCM exceptions", delta)
+
+
+for mode, expected in [("2", [15, 2, 485, 209]), ("3", [15, 12, 116, 477])]:
+    batch = [r for r in rows("data/av86/scenes.csv") if r["mode"] == mode]
+    require([sum(int(r[k]) for r in batch) for k in
+             ("windows", "joint_pass", "missing", "warm_repaired")] == expected, mode)
+    require({r["scene"]: int(r["windows"]) for r in batch} ==
+            {k: 3 if k in "rsk" else 1 for k in "rskbmiyzp"}, mode)
+back = rows("data/av86/recovery.csv")
+require([int(r["end"]) for r in back] == list(range(120, 1201, 120)), "rollback")
+require(all(int(r[k]) == 0 for r in back for k in
+            ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "rollback counters")
+print("av86 frozen trials and av68 recovery verified")
