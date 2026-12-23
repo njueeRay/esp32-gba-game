@@ -507,7 +507,7 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89", "av90", "av91", "av92", "av93", "av94", "av95", "av96", "av97", "av98"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89", "av90", "av91", "av92", "av93", "av94", "av95", "av96", "av97", "av98", "av99"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
@@ -529,10 +529,11 @@ require(len(rows("data/av95/blocks.csv")) == 2 * len(rows("data/av95/metrics.csv
 require(len(rows("data/av96/blocks.csv")) == 2 * len(rows("data/av96/metrics.csv")), "av96 timing")
 require(len(rows("data/av97/blocks.csv")) == 2 * len(rows("data/av97/metrics.csv")), "av97 timing")
 require(len(rows("data/av98/blocks.csv")) == 2 * len(rows("data/av98/metrics.csv")), "av98 timing")
-print("av80–98 paired transfer records verified")
+require(len(rows("data/av99/blocks.csv")) == 2 * len(rows("data/av99/metrics.csv")), "av99 timing")
+print("av80–99 paired transfer records verified")
 
 from scenes import build as scene_table
-for v in range(82, 99):
+for v in range(82, 100):
     folder = Path(f"data/av{v}")
     require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
 p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
@@ -600,7 +601,7 @@ require(all(int(r[k]) == 0 for r in back for k in
 print("av87-91 onset, tail and recovery checks passed")
 
 from raster import build as raster_table
-for v, count in [(92, 10), (93, 8), (94, 10), (95, 8), (96, 8), (97, 26), (98, 6)]:
+for v, count in [(92, 10), (93, 8), (94, 10), (95, 8), (96, 8), (97, 26), (98, 6), (99, 30)]:
     d = Path(f"data/av{v}")
     require(raster_table(d) == (d / "raster.csv").read_text(encoding="utf8"), "render summary")
     require(phase_table(d) == (d / "phases.csv").read_text(encoding="utf8"), "phase summary")
@@ -658,3 +659,25 @@ def check_restore(folder):
 
 
 check_restore(Path("data/av98"))
+
+from tails import build as playback_tails
+
+d = Path("data/av99")
+check_restore(d)
+require(playback_tails(d) == (d / "tails.csv").read_text(encoding="utf8"), "playback tails")
+for mode in "23":
+    scripts = {x["scene"]: int(x["windows"]) for x in rows(d / "scenes.csv") if x["mode"] == mode}
+    require(scripts == dict(a=3, x=3, w=3, b=3, k=1, m=1, r=1), "av99 scripts")
+for v in (98, 99):
+    d = Path(f"data/av{v}")
+    for x in rows(d / "blocks.csv"):
+        if x["run"][4] in "ax":
+            require(int(x["draws"]) == 60 and int(x["end"]) in (360, 480), "fixed draw budget")
+    for mode in "23":
+        samples = [x for x in rows(d / "paired.csv") if x["run"][3] == mode]
+        print(v, mode, "captures", len(samples), "missing", sum(int(x["missing"]) for x in samples))
+back = rows("data/av99/recovery.csv")
+require([int(r["end"]) for r in back] == list(range(120, 1201, 120)), "av99 recovery")
+require(all(int(r[k]) == 0 for r in back for k in
+            ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "av99 rollback")
+print("av98-99 restore, tail and rollback verified")
