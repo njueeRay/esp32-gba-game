@@ -507,7 +507,7 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89", "av90", "av91", "av92", "av93", "av94", "av95", "av96"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83", "av84", "av85", "av86", "av87", "av88", "av89", "av90", "av91", "av92", "av93", "av94", "av95", "av96", "av97"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
@@ -527,10 +527,11 @@ require(len(rows("data/av93/blocks.csv")) == 2 * len(rows("data/av93/metrics.csv
 require(len(rows("data/av94/blocks.csv")) == 2 * len(rows("data/av94/metrics.csv")), "av94 timing")
 require(len(rows("data/av95/blocks.csv")) == 2 * len(rows("data/av95/metrics.csv")), "av95 timing")
 require(len(rows("data/av96/blocks.csv")) == 2 * len(rows("data/av96/metrics.csv")), "av96 timing")
-print("av80–96 paired transfer records verified")
+require(len(rows("data/av97/blocks.csv")) == 2 * len(rows("data/av97/metrics.csv")), "av97 timing")
+print("av80–97 paired transfer records verified")
 
 from scenes import build as scene_table
-for v in range(82, 97):
+for v in range(82, 98):
     folder = Path(f"data/av{v}")
     require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
 p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
@@ -598,7 +599,7 @@ require(all(int(r[k]) == 0 for r in back for k in
 print("av87-91 onset, tail and recovery checks passed")
 
 from raster import build as raster_table
-for v, count in [(92, 10), (93, 8), (94, 10), (95, 8), (96, 8)]:
+for v, count in [(92, 10), (93, 8), (94, 10), (95, 8), (96, 8), (97, 26)]:
     d = Path(f"data/av{v}")
     require(raster_table(d) == (d / "raster.csv").read_text(encoding="utf8"), "render summary")
     require(phase_table(d) == (d / "phases.csv").read_text(encoding="utf8"), "phase summary")
@@ -606,3 +607,36 @@ for v, count in [(92, 10), (93, 8), (94, 10), (95, 8), (96, 8)]:
     require(all(r["paired_rgb"] == r["matched_rgb"] for r in rows(d / "raster.csv")), "RGB")
     require(all(r["states"] == r["same_state"] for r in rows(d / "paired.csv")), "source PCM")
     print("render verification", v, count)
+
+# Check the actual scripts and fixed draw budget, including negative audio results.
+images = sound = captures = 0
+for v in range(92, 98):
+    d = Path(f"data/av{v}")
+    runs = {m["run"] for m in rows(d / "metrics.csv")}
+    captures += len(runs)
+    pairs = [r for r in rows(d / "paired.csv") if r["run"][3] == "3"]
+    images += sum(int(r["matched_rgb"]) for r in rows(d / "raster.csv") if r["run"][3] == "3")
+    sound += sum(int(r["same_state"]) for r in pairs)
+    require(len(runs) == 2*len(pairs) and {r["run"] for r in rows(d / "work.csv")} == runs, "sample coverage")
+    if v >= 94:
+        require(all(int(r["mirror_bytes"]) == 98304 for r in rows(d / "video.csv")
+                    if r["run"][3] == "3"), "VRAM mirror")
+    if v >= 96:
+        for name in sorted(n for n in runs if n[4] in "ax"):
+            sample = [b for b in rows(d / "blocks.csv") if b["run"] == name]
+            require([(int(r["end"]), int(r["draws"])) for r in sample] == [(360, 60), (480, 60)],
+                    "Apotris draw budget")
+back = rows("data/av97/recovery.csv")
+require([int(r["end"]) for r in back] == list(range(120, 1201, 120)), "av97 recovery")
+require(all(int(r[k]) == 0 for r in back for k in
+            ("missing", "errors", "gaps", "cumulative_repaired", "cumulative_residual")), "av97 rollback")
+print("av92-97 captures, image and audio pairs:", captures, images, sound)
+require((captures, images, sound) == (70, 745, 149), "av92-97 totals")
+for mode, gaps, reloads, tail, passed in [("2", 2087, 0, 127, 7), ("3", 0, 101, 99, 10)]:
+    group = [r for r in rows("data/av97/paired.csv") if r["run"][3] == mode]
+    require(len(group) == 13 and sum(int(r["paired_frames"]) for r in group) == 3351, "matched frames")
+    require(sum(int(r["missing"]) for r in group if r["run"][4] in "ax") == gaps, "Apotris gaps")
+    require(sum(int(r["missing"]) for r in group if r["run"][4] == "w") == reloads, "reload gaps")
+    require(sum(int(r["over50"]) for r in group) == tail, "av97 tail")
+    require(sum(int(r["joint_pass"]) for r in rows("data/av97/scenes.csv")
+                if r["mode"] == mode) == passed, "av97 joint")
