@@ -690,3 +690,7 @@ from first_result import summarize
 example = summarize(Path("data/av99"))
 require("\n".join(example) in Path("README.md").read_text(encoding="utf8"), "README example")
 print("README av99 example verified")
+
+from check_sources import check as check_sources
+
+check_sources()

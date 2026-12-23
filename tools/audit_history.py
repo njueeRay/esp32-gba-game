@@ -14,10 +14,18 @@ PATTERNS = {
 BLOCKED = re.compile(rb"(?i)^(?:\.(?:local|tmp|cache|env(?:\..*)?)|.*\.(?:gba|gbc?|sav|srm|state|bin|elf|hex|rom|wav|pcm|mp3|rgb565|raw|log|zip|tar|tgz|7z|bundle|key|pem|p12|pfx))$")
 
 
+def relay(address):
+    user, sep, domain = address.lower().partition(b"@")
+    return bool(sep and user and (domain == b"users.noreply.github.com" or
+                                  (domain == b"github.com" and user == b"noreply")))
+
+
 def scan(stream):
     counts = collections.Counter()
     flags = collections.defaultdict(set)
     addresses = set()
+    roles = collections.Counter()
+    exposed = set()
     seen = set()
     for line in stream:
         oid, typ, size = line.split()
@@ -40,6 +48,9 @@ def scan(stream):
                 mode, name = body[pos:end].split(b" ", 1)
                 if BLOCKED.match(name) or mode in (b"120000", b"160000"):
                     flags["private-file-or-link"].add(label)
+                for title, pattern in PATTERNS.items():
+                    if re.search(pattern, name):
+                        flags["name-" + title].add(label)
                 pos = end + 1 + step
             if pos != len(body):
                 raise ValueError("malformed tree")
@@ -50,9 +61,15 @@ def scan(stream):
             header, sep, body = body.partition(b"\n\n")
             if not sep:
                 raise ValueError("malformed metadata")
-            for address in re.findall(rb"(?m)^(?:author|committer|tagger) .*?<([^>]*)>", header):
-                if not address.lower().endswith(b"@users.noreply.github.com") and address.lower() != b"noreply@github.com":
-                    addresses.add(address)
+            for role, fullname, address in re.findall(
+                    rb"(?m)^(author|committer|tagger) (.*?)<([^>]*)>", header):
+                if not relay(address):
+                    addresses.add(address.lower())
+                    exposed.add(label)
+                    roles[role.decode()] += 1
+                for title, pattern in PATTERNS.items():
+                    if re.search(pattern, fullname):
+                        flags["identity-" + title].add(label)
         if b"\0" in body:
             flags["binary"].add(label)
         for title, pattern in PATTERNS.items():
@@ -62,6 +79,7 @@ def scan(stream):
         raise ValueError("missing history, check upstream commands")
     print("objects", len(seen), dict(counts))
     print("identity addresses requiring review:", len(addresses))
+    print("affected objects:", len(exposed), "roles:", dict(roles))
     for title, hits in sorted(flags.items()):
         print(title, len(hits), *sorted(hits)[:10])
     return bool(flags or addresses)
