@@ -47,7 +47,7 @@ def measure(root, name):
     events = {}
     # Early captures start after the audio writer has primed. Keep the
     # standard speed blocks so a change in the mic window does not move them.
-    first = 8 if name[:3] in ("q87", "q88", "q89") and name[4] != "w" else start
+    first = 8 if name[:3] in ("q87", "q88", "q89", "q90") and name[4] != "w" else start
     for f in range(first+9, 1000):
         if not m[f] or abs(corr) < .5:
             continue
