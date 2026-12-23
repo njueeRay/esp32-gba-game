@@ -15,7 +15,7 @@ def require(test, message):
         raise ValueError(message)
 
 
-for doc in [Path("README.md"), Path("CONTRIBUTING.md"), Path("SECURITY.md"),
+for doc in [Path("LICENSE.md"), Path("README.md"), Path("CONTRIBUTING.md"), Path("SECURITY.md"),
             *Path("docs").glob("*.md"), Path("data/README.md"), Path("firmware/README.md"),
             *Path("experiments").glob("*/README.md")]:
     for link in re.findall(r"\]\(([^)]+)\)", doc.read_text(encoding="utf-8-sig")):
@@ -694,3 +694,7 @@ print("README av99 example verified")
 from check_sources import check as check_sources
 
 check_sources()
+
+from check_licenses import check as check_licenses
+
+check_licenses()
