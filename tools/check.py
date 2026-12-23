@@ -507,9 +507,10 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81"):
+for group in ("av80/pilot", "av80", "av81", "av82"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
 require(len(rows("data/av81/blocks.csv")) == 20, "av81 timing")
-print("av80–81 verified, six-game pilot, five retests and four additional games")
+require(len(rows("data/av82/blocks.csv")) == 2 * len(rows("data/av82/metrics.csv")), "av82 timing")
+print("av80–82 paired transfer records verified")
