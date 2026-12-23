@@ -507,10 +507,23 @@ print("av79 verified: 19 comparable windows, 7/8 below 50 ms, 6/8 also without s
 
 
 from transfer import build as paired_table
-for group in ("av80/pilot", "av80", "av81", "av82"):
+for group in ("av80/pilot", "av80", "av81", "av82", "av83"):
     directory = Path("data") / group
     require(paired_table(directory) == (directory / "paired.csv").read_text(encoding="utf8"), group)
 require(len(rows("data/av80/blocks.csv")) == 44, "av80 timing")
 require(len(rows("data/av81/blocks.csv")) == 20, "av81 timing")
 require(len(rows("data/av82/blocks.csv")) == 2 * len(rows("data/av82/metrics.csv")), "av82 timing")
-print("av80–82 paired transfer records verified")
+require(len(rows("data/av83/blocks.csv")) == 2 * len(rows("data/av83/metrics.csv")), "av83 timing")
+print("av80–83 paired transfer records verified")
+
+from scenes import build as scene_table
+for v in (82, 83):
+    folder = Path(f"data/av{v}")
+    require(scene_table(folder) == (folder / "scenes.csv").read_text(encoding="utf8"), f"av{v} scene table")
+p0 = [r for r in rows("data/av83/scenes.csv") if r["windows"] == "3"]
+for level, totals in [("2", [36, 8, 2, 2795, 3778]), ("3", [36, 22, 16, 0, 4884])]:
+    group = [r for r in p0 if r["mode"] == level]
+    require(set(r["scene"] for r in group) == set("utbmdchgvjax"), "P0 coverage")
+    require([sum(int(r[k]) for r in group) for k in
+             ("windows", "audio_pass", "joint_pass", "missing", "warm_repaired")] == totals, "P0 totals")
+print("P0 verified, 72 windows across 12 scripts")
