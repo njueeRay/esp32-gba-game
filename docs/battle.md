@@ -27,6 +27,7 @@
 | 81 | av81 | 修复 1 MiB 镜像加载，增加四款试点 | Rhino Express 序章 100.05%，Minicraft 地图窗口缺 242 点，Bloxorz 教程 P95 241.94 ms | [实板对照](../experiments/av81/README.md) |
 | 82 | av82 | 短帧恢复后及时退出保护 | µCity P95 77.73 → 48.62 ms，速度降 1.54 个百分点，地图仍 50.33 ms | [实板对照](../experiments/av82/README.md) |
 | 83 | av83 | 两档交错复测六款游戏十二套输入 | 36 段候选录音零缺样，联合初筛通过 16 段，预热补偿增加，保留预运行中止 | [实板对照](../experiments/av83/README.md) |
+| 84 | av84 | 预运行结束前同步收尾 | 六次越过序章或教程，Bloxorz 关卡 90.07% 原速、P95 33.55 ms | [实板对照](../experiments/av84/README.md) |
 
 ## Mode 0 绘制、动态首战与跨游戏反馈
 
