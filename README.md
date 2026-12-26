@@ -2,7 +2,7 @@
 
 [分区授权](LICENSE.md) · [第三方来源](docs/third-party.md) · [历史隐私与发布路径](docs/privacy.md)
 
-在立创实战派 ESP32-S3 上，能否同时推进游戏、绘制画面并保持音乐连续？这里提供实验固件源码、独立补丁和可复算的测量记录。**当前为私有研究仓库，尚未发布可直接刷写的游戏机固件。** 不含游戏镜像、存档或原始录音。
+在立创实战派 ESP32-S3 上，能否同时推进游戏、绘制画面并保持音乐连续？这里提供实验固件源码、独立补丁和可复算的测量记录。**研究仓库已公开，尚未发布可直接刷写的游戏机固件。** 不含游戏镜像、存档或原始录音。
 
 [**工程技术版**](docs/technical-overview.md)　实板基准 · 架构与时序图 · 核心优化 · 复算与移植
 
@@ -36,7 +36,7 @@ av99 mode 3 | joint 15/15 | missing 0 | over 50 ms 84/3822 | worst last P95 51.8
 | 研究双核调度与音频 | [av96](experiments/av96/README.md) · [av98](experiments/av98/README.md) · [av99](experiments/av99/README.md) | 各版独立应用到指定基线，不能按编号连续叠加 |
 | 查其他游戏 | [负载与优先级](docs/game-workloads.md) · [版本索引](docs/battle.md) | 菜单、教学、脚本实玩与通关分开判断 |
 
-[整体复盘](docs/review.md) · [证据与局限](docs/paper.md) · [数据口径](data/README.md) · [授权与公开准备](docs/publication.md) · [贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md)
+[整体复盘](docs/review.md) · [证据与局限](docs/paper.md) · [数据口径](data/README.md) · [授权与公开范围](docs/publication.md) · [贡献](CONTRIBUTING.md) · [安全报告](SECURITY.md)
 
 <details>
 <summary>历次实验、失败案例与原始数据入口</summary>
